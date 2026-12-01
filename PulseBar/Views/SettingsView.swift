@@ -138,8 +138,8 @@ public struct SettingsView: View {
     private var updateActionButtons: some View {
         switch updater.status {
         case .available(let info):
-            Button("Install \(info.version)") {
-                updater.installUpdate(info)
+            Button("Update to \(info.version)…") {
+                updater.showAvailableUpdate()
             }
             .buttonStyle(.borderedProminent)
         case .downloading(let progress):
