@@ -46,6 +46,9 @@ public final class MetricsCoordinator: ObservableObject {
     private let displaySmoothAlpha: Double = 0.42
 
     private init() {
+        // The panel sizes itself from the snapshot it opens with, so know up
+        // front whether there is a battery and what its tile will show.
+        currentSnapshot = SystemSnapshot(battery: batteryReader.sample(includeDetails: true))
         restartSampling()
     }
 
@@ -143,7 +146,9 @@ public final class MetricsCoordinator: ObservableObject {
                     } else {
                         network = previous.network
                     }
-                    let battery = menuBar.battery ? batteryReader.sample() : previous.battery
+                    // Details cost a fraction of a millisecond and keep the tile's
+                    // rows (and so the panel's size) right when it next opens.
+                    let battery = menuBar.battery ? batteryReader.sample(includeDetails: true) : previous.battery
                     let uptime = menuBar.uptime ? uptimeReader.sample() : previous.uptime
 
                     await self?.applyIdleSample(
@@ -207,7 +212,7 @@ public final class MetricsCoordinator: ObservableObject {
         let memory = memoryReader.sample()
         let disk = diskReader.sample(includeIOThroughput: true)
         let network = networkReader.sample(includeIdentity: true)
-        let battery = batteryReader.sample()
+        let battery = batteryReader.sample(includeDetails: true)
         let thermal = thermalReader.sample()
         let fan = sensorReader.sampleFans()
         let uptime = uptimeReader.sample()

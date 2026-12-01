@@ -48,6 +48,9 @@ public final class AppSettings: ObservableObject {
     @Published public var showDashboardNetwork: Bool {
         didSet { defaults.set(showDashboardNetwork, forKey: "showNetworkCard") }
     }
+    @Published public var showDashboardBattery: Bool {
+        didSet { defaults.set(showDashboardBattery, forKey: "showBatteryCard") }
+    }
     @Published public var showUtilityGrid: Bool {
         didSet { defaults.set(showUtilityGrid, forKey: "showUtilityGrid") }
     }
@@ -88,6 +91,7 @@ public final class AppSettings: ObservableObject {
         if def.object(forKey: "showStorageCard") == nil { def.set(true, forKey: "showStorageCard") }
         if def.object(forKey: "showFanCard") == nil { def.set(true, forKey: "showFanCard") }
         if def.object(forKey: "showNetworkCard") == nil { def.set(true, forKey: "showNetworkCard") }
+        if def.object(forKey: "showBatteryCard") == nil { def.set(true, forKey: "showBatteryCard") }
         if def.object(forKey: "showUtilityGrid") == nil { def.set(true, forKey: "showUtilityGrid") }
         if def.object(forKey: "samplingInterval") == nil { def.set(1.0, forKey: "samplingInterval") }
         if def.object(forKey: "menuBarSamplingInterval") == nil { def.set(1.0, forKey: "menuBarSamplingInterval") }
@@ -107,6 +111,7 @@ public final class AppSettings: ObservableObject {
         self.showDashboardStorage = def.bool(forKey: "showStorageCard")
         self.showDashboardFan = def.bool(forKey: "showFanCard")
         self.showDashboardNetwork = def.bool(forKey: "showNetworkCard")
+        self.showDashboardBattery = def.bool(forKey: "showBatteryCard")
         self.showUtilityGrid = def.bool(forKey: "showUtilityGrid")
 
         self.samplingInterval = def.double(forKey: "samplingInterval") > 0 ? def.double(forKey: "samplingInterval") : 1.0
