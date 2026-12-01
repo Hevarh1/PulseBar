@@ -28,6 +28,7 @@ public struct SettingsView: View {
                 Toggle("Network", isOn: $settings.showDashboardNetwork)
                 Toggle("GPU", isOn: $settings.showDashboardGPU)
                 Toggle("Fan", isOn: $settings.showDashboardFan)
+                Toggle("Battery", isOn: $settings.showDashboardBattery)
                 Toggle("Mac Controls Grid", isOn: $settings.showUtilityGrid)
             }
 

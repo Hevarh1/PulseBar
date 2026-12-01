@@ -55,6 +55,18 @@ public enum Formatters {
         }
     }
 
+    /// Battery time estimates: `3h 12m`, or `45m` under an hour.
+    public static func formatDuration(minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        let hours = clamped / 60
+        let mins = clamped % 60
+        return hours > 0 ? "\(hours)h \(mins)m" : "\(mins)m"
+    }
+
+    public static func formatWatts(_ watts: Double) -> String {
+        String(format: abs(watts) < 10 ? "%.1f W" : "%.0f W", abs(watts))
+    }
+
     public static func formatUptime(seconds: TimeInterval) -> String {
         let totalSeconds = Int(seconds)
         let days = totalSeconds / 86400

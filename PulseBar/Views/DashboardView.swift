@@ -7,9 +7,9 @@ public struct DashboardView: View {
     @ObservedObject private var shortcut = DashboardShortcut.shared
 
     /// Order matters: tiles pair up in rows, so the graph tiles sit together
-    /// and Fan sits next to Storage.
+    /// and Fan sits next to Storage. On a fanless Mac, Battery takes Fan's place.
     private enum Tile: CaseIterable {
-        case cpu, memory, network, gpu, storage, fan
+        case cpu, memory, network, gpu, storage, fan, battery
     }
 
     public init() {}
@@ -211,6 +211,7 @@ public struct DashboardView: View {
             case .gpu: return settings.showDashboardGPU
             // A fanless Mac has nothing to show beyond "Passive".
             case .fan: return settings.showDashboardFan && !snapshot.fan.isFanless
+            case .battery: return settings.showDashboardBattery && snapshot.battery.isPresent
             }
         }
     }
@@ -227,7 +228,7 @@ public struct DashboardView: View {
                         tile(tiles[start + 1], snapshot)
                     } else {
                         // A lone last tile spans the row instead of leaving a hole.
-                        tile(tiles[start], snapshot)
+                        tile(tiles[start], snapshot, wide: true)
                             .gridCellColumns(2)
                     }
                 }
@@ -236,7 +237,7 @@ public struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func tile(_ tile: Tile, _ snapshot: SystemSnapshot) -> some View {
+    private func tile(_ tile: Tile, _ snapshot: SystemSnapshot, wide: Bool = false) -> some View {
         switch tile {
         case .cpu: cpuTile(snapshot)
         case .memory: memoryTile(snapshot)
@@ -244,6 +245,8 @@ public struct DashboardView: View {
         case .storage: storageTile(snapshot)
         case .gpu: gpuTile(snapshot)
         case .fan: fanTile(snapshot)
+        case .battery:
+            if wide { wideBatteryTile(snapshot) } else { batteryTile(snapshot) }
         }
     }
 
@@ -550,6 +553,208 @@ public struct DashboardView: View {
         .accessibilityLabel(load.map { "\(name), \(rpm) RPM, \(Int(($0 * 100).rounded())) percent of maximum" } ?? "\(name), \(rpm) RPM")
     }
 
+    private func batteryTile(_ snapshot: SystemSnapshot) -> some View {
+        let battery = snapshot.battery
+        let details = battery.details
+        let state = battery.chargeState
+
+        return CompactMetricTile(title: "Battery", icon: batterySymbol(battery), accent: DesignTokens.battery) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    LiveMetricValue("\(battery.percentage)%")
+                    Spacer(minLength: 0)
+                    Text(chargeStateText(state))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(DesignTokens.secondaryText)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(battery.percentage) percent, \(chargeStateText(state))")
+
+                batteryBar(battery)
+
+                if let details {
+                    batteryDetailRows(details, state: state)
+                }
+            }
+        }
+        .help(details.map(batteryTooltip) ?? "")
+    }
+
+    @ViewBuilder
+    private func batteryDetailRows(_ details: BatteryDetails, state: BatterySample.ChargeState) -> some View {
+        let timeText = batteryTimeText(details, state: state)
+        HStack {
+            Text(timeText.text)
+                .accessibilityLabel(timeText.spoken)
+            Spacer(minLength: 4)
+            if let watts = details.systemWatts {
+                Text(Formatters.formatWatts(watts))
+                    .accessibilityLabel("Mac is using \(Formatters.formatWatts(watts))")
+            }
+        }
+        .batteryDetailStyle()
+
+        HStack {
+            batteryHealth(details)
+            Spacer(minLength: 4)
+            batteryCycles(details)
+        }
+        .batteryDetailStyle()
+
+        if details.temperatureCelsius != nil || details.voltage != nil {
+            HStack {
+                if let temperature = details.temperatureCelsius {
+                    Text(Formatters.formatTemperature(temperature, unit: settings.temperatureUnit))
+                        .accessibilityLabel("Battery temperature \(Formatters.formatTemperature(temperature, unit: settings.temperatureUnit))")
+                }
+                Spacer(minLength: 4)
+                if let voltage = details.voltage {
+                    Text(String(format: "%.2f V", voltage))
+                        .accessibilityLabel(String(format: "%.2f volts", voltage))
+                }
+            }
+            .batteryDetailStyle()
+        }
+    }
+
+    /// Full-width variant for when Battery is alone on the last row (Macs
+    /// with a fan show seven tiles): two lines instead of five, so the
+    /// dashboard grows as little as possible.
+    private func wideBatteryTile(_ snapshot: SystemSnapshot) -> some View {
+        let battery = snapshot.battery
+        let details = battery.details
+        let state = battery.chargeState
+
+        return CompactMetricTile(title: "Battery", icon: batterySymbol(battery), accent: DesignTokens.battery) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 10) {
+                    LiveMetricValue("\(battery.percentage)%")
+                    batteryBar(battery)
+                    Text(chargeStateText(state))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(DesignTokens.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(battery.percentage) percent, \(chargeStateText(state))")
+
+                if let details {
+                    let timeText = batteryTimeText(details, state: state)
+                    HStack(spacing: 10) {
+                        Text(timeText.text)
+                            .accessibilityLabel(timeText.spoken)
+                        if let watts = details.systemWatts {
+                            Text(Formatters.formatWatts(watts))
+                                .accessibilityLabel("Mac is using \(Formatters.formatWatts(watts))")
+                        }
+                        Spacer(minLength: 4)
+                        batteryHealth(details)
+                        batteryCycles(details)
+                        if let temperature = details.temperatureCelsius {
+                            Text(Formatters.formatTemperature(temperature, unit: settings.temperatureUnit))
+                                .accessibilityLabel("Battery temperature \(Formatters.formatTemperature(temperature, unit: settings.temperatureUnit))")
+                        }
+                    }
+                    .batteryDetailStyle()
+                }
+            }
+        }
+        .help(details.map(batteryTooltip) ?? "")
+    }
+
+    private func batteryBar(_ battery: BatterySample) -> some View {
+        let isLow = battery.percentage < 20 && battery.chargeState != .charging
+        return GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule()
+                    .fill(isLow ? Color.red : DesignTokens.battery)
+                    .frame(width: max(6, geo.size.width * CGFloat(battery.percentage) / 100))
+            }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func batteryHealth(_ details: BatteryDetails) -> some View {
+        if let advice = details.serviceAdvice {
+            Label(advice, systemImage: "exclamationmark.triangle.fill")
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.orange)
+        } else if let health = details.healthPercent {
+            // Below 80% Apple considers the battery consumed.
+            if health < 80 {
+                Text("Health \(health)%")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Health \(health) percent of original capacity")
+            } else {
+                Text("Health \(health)%")
+                    .accessibilityLabel("Health \(health) percent of original capacity")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func batteryCycles(_ details: BatteryDetails) -> some View {
+        if let cycles = details.cycleCount {
+            Text("\(cycles.formatted()) cycle\(cycles == 1 ? "" : "s")")
+                .accessibilityLabel(details.designCycleCount.map { "\(cycles) of \($0) rated cycles" } ?? "\(cycles) cycles")
+        }
+    }
+
+    private func chargeStateText(_ state: BatterySample.ChargeState) -> String {
+        switch state {
+        case .charging: return "Charging"
+        case .charged: return "Charged"
+        case .notCharging: return "Not Charging"
+        case .onBattery: return "On Battery"
+        }
+    }
+
+    private func batteryTimeText(_ details: BatteryDetails, state: BatterySample.ChargeState) -> (text: String, spoken: String) {
+        switch state {
+        case .charging:
+            guard let minutes = details.minutesToFull else { return ("Calculating…", "Calculating time to full") }
+            let duration = Formatters.formatDuration(minutes: minutes)
+            return ("\(duration) to full", "\(duration) until full")
+        case .onBattery:
+            guard let minutes = details.minutesToEmpty else { return ("Calculating…", "Calculating time remaining") }
+            let duration = Formatters.formatDuration(minutes: minutes)
+            return ("\(duration) left", "\(duration) remaining")
+        case .charged, .notCharging:
+            return ("Plugged in", "Plugged in")
+        }
+    }
+
+    private func batteryTooltip(_ details: BatteryDetails) -> String {
+        var lines: [String] = []
+        if let full = details.fullChargeCapacity, let design = details.designCapacity {
+            lines.append("Full charge \(full.formatted()) mAh of \(design.formatted()) mAh design")
+        }
+        if let cycles = details.cycleCount, let rated = details.designCycleCount {
+            lines.append("\(cycles.formatted()) of \(rated.formatted()) rated cycles")
+        }
+        if let watts = details.batteryWatts, abs(watts) >= 0.05 {
+            lines.append(watts > 0
+                ? "Charging the battery at \(Formatters.formatWatts(watts))"
+                : "Battery supplying \(Formatters.formatWatts(watts))")
+        }
+        if let watts = details.systemWatts {
+            lines.append("Mac is using \(Formatters.formatWatts(watts))")
+        }
+        if let voltage = details.voltage {
+            lines.append(String(format: "Battery at %.2f V", voltage))
+        }
+        // The negotiated power, which can be below the adapter's rating.
+        if let watts = details.adapterWatts {
+            lines.append("Power adapter supplying up to \(watts) W")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private func legendDot(_ color: Color, _ text: String, spoken: String) -> some View {
         HStack(spacing: 3) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 7, height: 7)
@@ -649,5 +854,15 @@ private struct MemoryFreeButton: View {
         case .working: return "Freeing memory"
         case .done(let summary): return summary
         }
+    }
+}
+
+private extension View {
+    /// Small secondary rows under the battery bar.
+    func batteryDetailStyle() -> some View {
+        font(.system(size: 10, weight: .medium))
+            .foregroundStyle(DesignTokens.secondaryText)
+            .monospacedDigit()
+            .lineLimit(1)
     }
 }
