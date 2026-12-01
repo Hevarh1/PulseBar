@@ -160,16 +160,13 @@ python3 scripts/generate_xcodeproj.py   # writes PulseBar.xcodeproj
 
 ### Releasing (maintainers)
 
-Releases are tag-driven. Pushing a `v*` tag runs [release.yml](.github/workflows/release.yml), which:
+To release, run `./scripts/release.sh 1.5.2` on an up-to-date, clean `main`. The script checks that the version is newer than the last release and that the tests pass, then pushes the `v1.5.2` tag and waits for the release to publish.
+
+Pushing a `v*` tag runs [release.yml](.github/workflows/release.yml), which:
 
 1. Sets the app version from the tag.
 2. Builds, signs with Developer ID, notarizes and staples `PulseBar.app.zip`. This needs the `DEVELOPER_ID_P12_BASE64`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_PASSWORD` and `NOTARY_TEAM_ID` repository secrets, and the workflow refuses to publish an unsigned build.
-3. Publishes a GitHub Release with notes generated from the commits since the previous tag.
-
-```bash
-git tag v1.4.0
-git push origin v1.4.0
-```
+3. Publishes a GitHub Release with notes generated from the commits since the previous tag. Each commit subject becomes a line under "What's New" in the app's update window, so write subjects for users.
 
 Installed copies pick the release up through **Settings → Updates**. Pull requests and pushes to `main` run [ci.yml](.github/workflows/ci.yml) (`swift build` and `swift test`) and never publish a release.
 
