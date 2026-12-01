@@ -10,6 +10,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = MetricsCoordinator.shared
         menuBarController = MenuBarController()
         AppUpdater.shared.scheduleAutomaticCheckIfNeeded()
+        UsageReporter.shared.start()
     }
 
     public func applicationWillTerminate(_ notification: Notification) {

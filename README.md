@@ -30,7 +30,7 @@
 - **See it at a glance.** Temperature, memory and CPU sit in your menu bar and update live.
 - **Open it from anywhere.** Click a reading, or press **⌃⌘P** in any app, to drop down the full dashboard.
 - **Do the small jobs in one click.** Keep the Mac awake, lock it, hide the Dock, wipe the screen, and more.
-- **Keep your data.** No accounts and no analytics. Your stats never leave your Mac.
+- **Keep your data.** No accounts and no tracking. Your stats never leave your Mac.
 
 ## What's inside
 
@@ -107,8 +107,10 @@ PulseBar only asks for these when you first use the tool that needs them.
 ## Privacy
 
 - Metrics and preferences stay on your Mac.
-- No accounts, analytics or crash reporters.
-- The only network request is the optional update check, which talks to GitHub Releases. You can turn it off in Settings.
+- No accounts, tracking or crash reporters.
+- PulseBar makes two kinds of network request, and you can turn either off in Settings:
+  - **Update check:** asks GitHub Releases whether a newer version exists.
+  - **Anonymous usage count:** once when first run and then at most once a day, PulseBar sends `hevar.net/pulsebar/ping` four values: whether it's a first run or a daily check-in, the app version, the macOS major version (for example `15`) and the chip type (`arm64` or `x86_64`). It sends no ID, so days can't be linked to one Mac. Like any web request, it passes through Cloudflare and reaches hevar.net with your IP address, but the counter stores only per-day totals and never saves the IP with them. Turn it off with **Settings → Share Anonymous Usage Counts**.
 - Accessibility and Automation are only used for the tools you trigger.
 
 ## Build from source
@@ -145,7 +147,7 @@ PulseBar/
   Models/       settings and metric types
   Views/        SwiftUI dashboard and settings
   Controls/     Dock, desktop, clean modes and the other tools
-  Utilities/    formatting, global shortcut, updater
+  Utilities/    formatting, global shortcut, updater, usage counts
   Resources/    app icon
 PulseBarTests/  unit tests
 ```

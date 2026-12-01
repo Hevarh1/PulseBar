@@ -98,10 +98,20 @@ public struct SettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $settings.shareUsageCounts) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Share Anonymous Usage Counts")
+                        Text("Once a day, PulseBar tells hevar.net that it ran, along with its version, your macOS version and chip type. It sends no ID or personal data, and your metrics are never sent.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Privacy")
-                        Text("Metrics stay on this Mac. No telemetry. Optional update checks only contact GitHub Releases when enabled.")
+                        Text("Metrics stay on this Mac. PulseBar only goes online to check GitHub Releases for updates and, if you leave it on, to send the anonymous usage count above.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
