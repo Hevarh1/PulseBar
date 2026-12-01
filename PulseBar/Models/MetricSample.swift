@@ -224,6 +224,8 @@ public struct BatterySample: Identifiable, Sendable {
     public let powerSource: String
     public let condition: String
     public let isPresent: Bool
+    /// Health, power and timing details. Read only while the dashboard is open.
+    public let details: BatteryDetails?
     public let timestamp: Date
 
     public init(
@@ -233,6 +235,7 @@ public struct BatterySample: Identifiable, Sendable {
         powerSource: String = "AC Power",
         condition: String = "Normal",
         isPresent: Bool = true,
+        details: BatteryDetails? = nil,
         timestamp: Date = Date()
     ) {
         self.percentage = percentage
@@ -241,7 +244,82 @@ public struct BatterySample: Identifiable, Sendable {
         self.powerSource = powerSource
         self.condition = condition
         self.isPresent = isPresent
+        self.details = details
         self.timestamp = timestamp
+    }
+
+    public enum ChargeState: Sendable, Equatable {
+        case charging
+        case charged
+        /// Plugged in but held below full (Optimized Charging or a charge limit).
+        case notCharging
+        case onBattery
+    }
+
+    public var chargeState: ChargeState {
+        if isCharging { return .charging }
+        guard isPluggedIn else { return .onBattery }
+        return (details?.isFullyCharged ?? false) || percentage >= 100 ? .charged : .notCharging
+    }
+}
+
+/// What the battery reports about its health and power flow. Every field is
+/// optional because different Macs and macOS versions publish different keys.
+public struct BatteryDetails: Sendable, Equatable {
+    public var cycleCount: Int?
+    /// Cycles the battery is rated for (1000 on recent MacBooks).
+    public var designCycleCount: Int?
+    /// Full-charge capacity as a share of design capacity, capped at 100 the way
+    /// System Settings shows "Maximum Capacity".
+    public var healthPercent: Int?
+    /// What a full charge holds today, in mAh.
+    public var fullChargeCapacity: Int?
+    public var designCapacity: Int?
+    public var temperatureCelsius: Double?
+    public var voltage: Double?
+    /// Power flowing into the battery, in watts: positive while charging,
+    /// negative while it runs the Mac.
+    public var batteryWatts: Double?
+    /// What the whole Mac is drawing right now, in watts.
+    public var systemWatts: Double?
+    /// Rated power of the connected adapter.
+    public var adapterWatts: Int?
+    public var minutesToEmpty: Int?
+    public var minutesToFull: Int?
+    public var isFullyCharged: Bool
+    /// macOS's own advice when the battery needs attention, such as "Service Recommended".
+    public var serviceAdvice: String?
+
+    public init(
+        cycleCount: Int? = nil,
+        designCycleCount: Int? = nil,
+        healthPercent: Int? = nil,
+        fullChargeCapacity: Int? = nil,
+        designCapacity: Int? = nil,
+        temperatureCelsius: Double? = nil,
+        voltage: Double? = nil,
+        batteryWatts: Double? = nil,
+        systemWatts: Double? = nil,
+        adapterWatts: Int? = nil,
+        minutesToEmpty: Int? = nil,
+        minutesToFull: Int? = nil,
+        isFullyCharged: Bool = false,
+        serviceAdvice: String? = nil
+    ) {
+        self.cycleCount = cycleCount
+        self.designCycleCount = designCycleCount
+        self.healthPercent = healthPercent
+        self.fullChargeCapacity = fullChargeCapacity
+        self.designCapacity = designCapacity
+        self.temperatureCelsius = temperatureCelsius
+        self.voltage = voltage
+        self.batteryWatts = batteryWatts
+        self.systemWatts = systemWatts
+        self.adapterWatts = adapterWatts
+        self.minutesToEmpty = minutesToEmpty
+        self.minutesToFull = minutesToFull
+        self.isFullyCharged = isFullyCharged
+        self.serviceAdvice = serviceAdvice
     }
 }
 
