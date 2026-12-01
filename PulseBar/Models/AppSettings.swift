@@ -78,6 +78,10 @@ public final class AppSettings: ObservableObject {
     @Published public var checkForUpdatesAutomatically: Bool {
         didSet { defaults.set(checkForUpdatesAutomatically, forKey: "checkForUpdatesAutomatically") }
     }
+    /// Anonymous install and daily-use pings to hevar.net/pulsebar (see `UsageReporter`).
+    @Published public var shareUsageCounts: Bool {
+        didSet { defaults.set(shareUsageCounts, forKey: "shareUsageCounts") }
+    }
 
     private init() {
         // Register default values if not yet set
@@ -97,6 +101,7 @@ public final class AppSettings: ObservableObject {
         if def.object(forKey: "menuBarSamplingInterval") == nil { def.set(1.0, forKey: "menuBarSamplingInterval") }
         if def.object(forKey: "dashboardShortcutEnabled") == nil { def.set(true, forKey: "dashboardShortcutEnabled") }
         if def.object(forKey: "checkForUpdatesAutomatically") == nil { def.set(true, forKey: "checkForUpdatesAutomatically") }
+        if def.object(forKey: "shareUsageCounts") == nil { def.set(true, forKey: "shareUsageCounts") }
 
         self.showMenuBarCPU = def.bool(forKey: "showMenuBarCPU")
         self.showMenuBarMemory = def.bool(forKey: "showMenuBarMemory")
@@ -123,6 +128,7 @@ public final class AppSettings: ObservableObject {
         self.launchAtLogin = def.bool(forKey: "launchAtLogin")
         self.dashboardShortcutEnabled = def.bool(forKey: "dashboardShortcutEnabled")
         self.checkForUpdatesAutomatically = def.bool(forKey: "checkForUpdatesAutomatically")
+        self.shareUsageCounts = def.bool(forKey: "shareUsageCounts")
 
         syncLaunchAtLoginFromSystem()
     }

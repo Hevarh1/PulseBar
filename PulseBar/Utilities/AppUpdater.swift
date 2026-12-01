@@ -19,7 +19,9 @@ public final class AppUpdater: ObservableObject {
     public struct UpdateInfo: Equatable {
         public let version: String
         public let tagName: String
-        public let releaseNotes: String
+        /// One entry per change, parsed from the release body by `ReleaseNotes`.
+        public let notes: [String]
+        public let publishedAt: Date?
         public let downloadURL: URL
         public let releasePageURL: URL
     }
@@ -31,6 +33,7 @@ public final class AppUpdater: ObservableObject {
     private static let minimumCheckInterval: TimeInterval = 60 * 60 * 6
 
     @Published public private(set) var status: Status = .idle
+    private var downloadObservation: NSKeyValueObservation?
 
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -90,7 +93,7 @@ public final class AppUpdater: ObservableObject {
 
             status = .available(info)
             if interactive || skipped != info.version {
-                presentUpdateAvailable(info, interactive: interactive)
+                UpdateWindowController.shared.show(info)
             }
         } catch {
             let message = error.localizedDescription
@@ -116,6 +119,13 @@ public final class AppUpdater: ObservableObject {
     public func skipVersion(_ version: String) {
         UserDefaults.standard.set(version, forKey: Self.skippedVersionKey)
         status = .idle
+    }
+
+    /// Shows the update window again, e.g. from Settings.
+    public func showAvailableUpdate() {
+        if case .available(let info) = status {
+            UpdateWindowController.shared.show(info)
+        }
     }
 
     public func openReleasePage(_ info: UpdateInfo) {
@@ -147,7 +157,8 @@ public final class AppUpdater: ObservableObject {
         return UpdateInfo(
             version: version,
             tagName: release.tagName,
-            releaseNotes: Self.stripMarkdown(release.body ?? ""),
+            notes: ReleaseNotes.parse(release.body ?? ""),
+            publishedAt: release.publishedAt.flatMap { ISO8601DateFormatter().date(from: $0) },
             downloadURL: downloadURL,
             releasePageURL: pageURL
         )
@@ -157,7 +168,6 @@ public final class AppUpdater: ObservableObject {
         status = .downloading(0)
 
         do {
-            status = .downloading(0.05)
             let zipURL = try await download(from: info.downloadURL)
             status = .downloading(1)
 
@@ -173,21 +183,44 @@ public final class AppUpdater: ObservableObject {
             // Replacement script relaunches after we quit.
             NSApp.terminate(nil)
         } catch {
+            // The update window (or Settings) shows the message with a Try Again button.
             status = .failed(error.localizedDescription)
-            presentAlert(title: "Update Failed", message: error.localizedDescription)
         }
     }
 
+    /// Downloads the zip, publishing real progress through `status` as bytes arrive.
     private func download(from url: URL) async throws -> URL {
-        let (tempURL, response) = try await session.download(from: url)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw UpdateError.httpStatus(http.statusCode)
-        }
         let dest = FileManager.default.temporaryDirectory
             .appendingPathComponent("PulseBar-update-\(UUID().uuidString).zip")
-        try? FileManager.default.removeItem(at: dest)
-        try FileManager.default.moveItem(at: tempURL, to: dest)
-        return dest
+        defer { downloadObservation = nil }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let task = session.downloadTask(with: url) { tempURL, response, error in
+                // The temporary file is deleted when this handler returns, so move it here.
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    continuation.resume(throwing: UpdateError.httpStatus(http.statusCode))
+                } else if let tempURL {
+                    do {
+                        try FileManager.default.moveItem(at: tempURL, to: dest)
+                        continuation.resume(returning: dest)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                } else {
+                    continuation.resume(throwing: UpdateError.downloadFailed)
+                }
+            }
+            downloadObservation = task.progress.observe(\.fractionCompleted) { progress, _ in
+                let fraction = progress.fractionCompleted
+                Task { @MainActor in
+                    guard case .downloading = AppUpdater.shared.status else { return }
+                    AppUpdater.shared.status = .downloading(fraction)
+                }
+            }
+            task.resume()
+        }
     }
 
     private func extractApp(from zipURL: URL) throws -> URL {
@@ -262,40 +295,8 @@ public final class AppUpdater: ObservableObject {
 
     // MARK: - UI
 
-    private func presentUpdateAvailable(_ info: UpdateInfo, interactive: Bool) {
-        let alert = NSAlert()
-        alert.messageText = "PulseBar \(info.version) is available"
-        let notes = info.releaseNotes.trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.informativeText = notes.isEmpty
-            ? "You have \(currentVersion). Install the update to get the latest changes."
-            : "You have \(currentVersion).\n\n\(notes)"
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Install Update")
-        alert.addButton(withTitle: "Later")
-        if !interactive {
-            alert.addButton(withTitle: "Skip This Version")
-        }
-
-        NSApp.activate(ignoringOtherApps: true)
-        let response = alert.runModal()
-        switch response {
-        case .alertFirstButtonReturn:
-            installUpdate(info)
-        case .alertThirdButtonReturn:
-            skipVersion(info.version)
-        default:
-            break
-        }
-    }
-
     private func presentAlert(title: String, message: String) {
         UtilityFeedback.showInfo(title: title, message: message)
-    }
-
-    private static func stripMarkdown(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: #"^#+\s*"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func shellEscape(_ path: String) -> String {
@@ -341,12 +342,14 @@ private struct GitHubRelease: Decodable {
     let tagName: String
     let htmlURL: String
     let body: String?
+    let publishedAt: String?
     let assets: [GitHubAsset]
 
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
         case htmlURL = "html_url"
         case body
+        case publishedAt = "published_at"
         case assets
     }
 }
