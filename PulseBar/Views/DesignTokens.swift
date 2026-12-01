@@ -39,5 +39,5 @@ enum DesignTokens {
     static let storage = Color.teal
     static let gpu = Color.orange
     static let fan = Color.cyan
-    static let battery = Color.mint
+    static let battery = Color.green
 }
