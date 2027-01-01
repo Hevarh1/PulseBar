@@ -34,7 +34,7 @@ struct UpdateView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            Image(nsImage: AppIcon.applicationImage ?? NSApp.applicationIconImage)
+            Image(nsImage: AppIcon.updateIcon ?? NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 80, height: 80)
