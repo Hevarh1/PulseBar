@@ -10,13 +10,17 @@ public enum ProcessSort: String, CaseIterable, Identifiable, Sendable {
     /// The heaviest users first, without those using nothing worth showing.
     /// Nil while there is nothing to compare yet.
     func top(_ count: Int, of usages: [ProcessUsage]) -> [ProcessUsage]? {
-        let measured = usages.compactMap { usage in value(of: usage).map { (usage, $0) } }
+        let measured = usages.filter { value(of: $0) != nil }
         guard !measured.isEmpty else { return nil }
-        return measured
-            .filter { $0.1 >= minimum }
-            .sorted { $0.1 == $1.1 ? $0.0.name < $1.0.name : $0.1 > $1.1 }
-            .prefix(count)
-            .map(\.0)
+        return Array(heaviestFirst(measured.filter { (value(of: $0) ?? 0) >= minimum }).prefix(count))
+    }
+
+    /// Ties go by name, then ID, so idle rows don't swap places on every update.
+    func heaviestFirst(_ usages: [ProcessUsage]) -> [ProcessUsage] {
+        usages.sorted {
+            let (a, b) = (value(of: $0) ?? 0, value(of: $1) ?? 0)
+            return a == b ? ($0.name, $0.id) < ($1.name, $1.id) : a > b
+        }
     }
 
     func value(of usage: ProcessUsage) -> Double? {

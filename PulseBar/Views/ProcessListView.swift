@@ -8,8 +8,16 @@ struct ProcessListView: View {
     let close: () -> Void
 
     @StateObject private var monitor = ProcessMonitor()
+    /// IDs of the apps whose processes are listed under them.
+    @State private var expanded: Set<String>
 
     private static let maxRows = 15
+
+    init(sort: Binding<ProcessSort>, expanded: Set<String> = [], close: @escaping () -> Void) {
+        _sort = sort
+        _expanded = State(initialValue: expanded)
+        self.close = close
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -68,12 +76,7 @@ struct ProcessListView: View {
                 ScrollView(.vertical) {
                     VStack(spacing: 3) {
                         ForEach(top) { usage in
-                            ProcessRow(
-                                usage: usage,
-                                value: text(for: usage),
-                                share: largest > 0 ? (sort.value(of: usage) ?? 0) / largest : 0,
-                                tint: tint
-                            )
+                            rows(for: usage, largest: largest)
                         }
                     }
                 }
@@ -81,6 +84,38 @@ struct ProcessListView: View {
             }
         } else {
             message("Measuring…")
+        }
+    }
+
+    /// An app's row, and under it its processes when it is open.
+    @ViewBuilder
+    private func rows(for usage: ProcessUsage, largest: Double) -> some View {
+        let share = { (item: ProcessUsage) in largest > 0 ? (sort.value(of: item) ?? 0) / largest : 0 }
+        if usage.processes.count > 1 {
+            let isOpen = expanded.contains(usage.id)
+            Button {
+                if isOpen { expanded.remove(usage.id) } else { expanded.insert(usage.id) }
+            } label: {
+                ProcessRow(usage: usage, value: text(for: usage), share: share(usage), tint: tint, isOpen: isOpen)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isOpen ? "Hide its processes" : "Show its \(usage.processes.count) processes")
+            .accessibilityLabel("\(usage.name), \(text(for: usage)), \(usage.processes.count) processes")
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+
+            if isOpen {
+                ForEach(sort.heaviestFirst(usage.processes)) { process in
+                    SubprocessRow(
+                        process: process,
+                        value: sort.value(of: process) == nil ? "—" : text(for: process),
+                        share: share(process),
+                        tint: tint
+                    )
+                }
+            }
+        } else {
+            ProcessRow(usage: usage, value: text(for: usage), share: share(usage), tint: tint)
         }
     }
 
@@ -122,6 +157,8 @@ private struct ProcessRow: View {
     /// Compared with the top row (0–1).
     let share: Double
     let tint: Color
+    /// Nil when there is nothing to open.
+    var isOpen: Bool?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -131,14 +168,18 @@ private struct ProcessRow: View {
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            if usage.processCount > 1 {
-                Text("\(usage.processCount)")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(DesignTokens.secondaryText)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-                    .help("\(usage.processCount) processes")
+            if let isOpen {
+                HStack(spacing: 3) {
+                    Text("\(usage.processes.count)")
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 7, weight: .bold))
+                        .frame(width: 8)
+                }
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(DesignTokens.secondaryText)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Color.primary.opacity(0.08), in: Capsule())
             }
             Spacer(minLength: 8)
             Text(value)
@@ -149,13 +190,7 @@ private struct ProcessRow: View {
         .foregroundStyle(.primary)
         .padding(.horizontal, 8)
         .frame(height: 24)
-        .background(alignment: .leading) {
-            GeometryReader { geo in
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tint.opacity(0.22))
-                    .frame(width: max(6, geo.size.width * min(1, max(0, share))))
-            }
-        }
+        .background(alignment: .leading) { ShareBar(share: share, color: tint.opacity(0.22)) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(usage.name), \(value)")
     }
@@ -169,6 +204,53 @@ private struct ProcessRow: View {
             Image(systemName: "gearshape")
                 .font(.system(size: 11))
                 .foregroundStyle(DesignTokens.secondaryText)
+        }
+    }
+}
+
+/// One process of an open app, indented under it.
+private struct SubprocessRow: View {
+    let process: ProcessUsage
+    let value: String
+    let share: Double
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(process.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            // Tells apart helpers with the same name, and finds them in Activity Monitor.
+            Text(process.id)
+                .font(.system(size: 9))
+                .foregroundStyle(DesignTokens.secondaryText)
+                .fixedSize()
+            Spacer(minLength: 8)
+            Text(value)
+                .fixedSize()
+        }
+        .font(.system(size: 10, weight: .medium))
+        .monospacedDigit()
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 8)
+        .frame(height: 20)
+        .background(alignment: .leading) { ShareBar(share: share, color: tint.opacity(0.12)) }
+        .padding(.leading, 24)
+        .help("\(process.name), process ID \(process.id)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(process.name), process \(process.id), \(value)")
+    }
+}
+
+private struct ShareBar: View {
+    let share: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(color)
+                .frame(width: max(6, geo.size.width * min(1, max(0, share))))
         }
     }
 }

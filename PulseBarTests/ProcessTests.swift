@@ -46,8 +46,8 @@ final class ProcessTests: XCTestCase {
         let daemon = ProcessReader.Identity(id: "d", name: "d", appPath: nil)
         let groups = ProcessReader.group(
             [
-                1: Raw(cpuSeconds: 12, memoryBytes: 100, diskBytes: 5_000),
-                2: Raw(cpuSeconds: 2, memoryBytes: 50, diskBytes: 1_000), // started since
+                1: Raw(cpuSeconds: 12, memoryBytes: 100, diskBytes: 5_000, name: "Helper"),
+                2: Raw(cpuSeconds: 2, memoryBytes: 50, diskBytes: 1_000, name: "Helper"), // started since
                 3: Raw(cpuSeconds: 7, memoryBytes: 10, diskBytes: nil)
             ],
             previous: [
@@ -57,7 +57,9 @@ final class ProcessTests: XCTestCase {
             elapsed: 2, coreCount: 4, identities: [1: app, 2: app, 3: daemon]
         )
         let a = try XCTUnwrap(groups.first { $0.id == "A" })
-        XCTAssertEqual(a.processCount, 2)
+        XCTAssertEqual(ProcessSort.cpu.heaviestFirst(a.processes).map(\.id), ["1", "2"], "tied, so by ID")
+        XCTAssertEqual(a.processes.reduce(0) { $0 + $1.memoryBytes }, a.memoryBytes)
+        XCTAssertEqual(ProcessSort.memory.heaviestFirst(a.processes).first?.name, "Helper")
         XCTAssertEqual(a.memoryBytes, 150)
         XCTAssertEqual(a.cpuPercent ?? 0, 50, accuracy: 0.001)
         XCTAssertEqual(a.diskBytesPerSec ?? 0, 1_500, accuracy: 0.001)

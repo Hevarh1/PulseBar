@@ -1,14 +1,16 @@
 import Darwin
 import Foundation
 
-/// What one app (with all its helper processes) or one program is using.
+/// What one app (with all its helper processes), one program or one process is using.
 public struct ProcessUsage: Identifiable, Sendable, Equatable {
-    /// The app bundle or executable path, so a row keeps its identity as it moves.
+    /// The app bundle or executable path (the process ID for a single process),
+    /// so a row keeps its identity as it moves.
     public let id: String
     public let name: String
     /// Set for apps; other programs have no icon of their own.
     public let appPath: String?
-    public var processCount = 0
+    /// The single processes behind an app or program. Empty for a process itself.
+    public var processes: [ProcessUsage] = []
     /// Share of the whole Mac's CPU (0–100), so rows add up to the CPU tile.
     /// Nil until there are two readings to compare.
     public var cpuPercent: Double?
@@ -99,20 +101,28 @@ final class ProcessReader: @unchecked Sendable {
             guard let identity = identities[pid] else { continue }
             var group = groups[identity.id]
                 ?? ProcessUsage(id: identity.id, name: identity.name, appPath: identity.appPath)
-            group.processCount += 1
-            group.memoryBytes += usage.memoryBytes
+            var process = ProcessUsage(
+                id: String(pid),
+                name: usage.name.isEmpty ? identity.name : usage.name,
+                appPath: nil
+            )
+            process.memoryBytes = usage.memoryBytes
 
             if let previous, elapsed > 0 {
                 // A process that wasn't there before started since, so all it used counts.
                 let old = previous[pid]
                 let seconds = max(0, usage.cpuSeconds - (old?.cpuSeconds ?? 0))
-                group.cpuPercent = (group.cpuPercent ?? 0) + seconds / elapsed / Double(coreCount) * 100
+                process.cpuPercent = seconds / elapsed / Double(coreCount) * 100
                 if let bytes = usage.diskBytes {
                     let before = old.map { $0.diskBytes ?? bytes } ?? 0
-                    group.diskBytesPerSec = (group.diskBytesPerSec ?? 0)
-                        + Double(bytes > before ? bytes - before : 0) / elapsed
+                    process.diskBytesPerSec = Double(bytes > before ? bytes - before : 0) / elapsed
                 }
             }
+
+            group.memoryBytes += process.memoryBytes
+            if let cpu = process.cpuPercent { group.cpuPercent = (group.cpuPercent ?? 0) + cpu }
+            if let disk = process.diskBytesPerSec { group.diskBytesPerSec = (group.diskBytesPerSec ?? 0) + disk }
+            group.processes.append(process)
             groups[identity.id] = group
         }
         return Array(groups.values)
