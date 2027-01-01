@@ -12,8 +12,8 @@ public struct UtilityGrid: View {
     private let screen = ScreenController.shared
     private let trash = TrashController.shared
 
-    /// Title of the action that just ran, shown with a checkmark for a moment.
-    @State private var confirmed: String?
+    /// The action that just ran and whether it worked, shown for a moment.
+    @State private var confirmed: (title: String, succeeded: Bool)?
     @State private var confirmTask: Task<Void, Never>?
 
     public init() {}
@@ -61,11 +61,12 @@ public struct UtilityGrid: View {
                 UtilityTile(title: "Clean Keyboard", icon: "keyboard") {
                     cleaning.startCleanKeyboard()
                 }
-                confirmingTile(title: "Copy IP", icon: "network", done: "Copied") {
+                confirmingTile(title: "Copy IP", icon: "network", done: "Copied", failed: "No Network") {
                     SystemUtilitiesController.copyLocalIPToClipboard()
                 }
                 confirmingTile(title: "Clear Clipboard", icon: "clipboard", done: "Cleared") {
                     SystemUtilitiesController.clearClipboard()
+                    return true
                 }
             }
 
@@ -91,18 +92,24 @@ public struct UtilityGrid: View {
         }
     }
 
-    /// An action tile that briefly swaps to a checkmark after it runs, so a
-    /// silent action (clipboard) visibly did something.
-    private func confirmingTile(title: String, icon: String, done: String, action: @escaping () -> Void) -> some View {
-        let isConfirmed = confirmed == title
+    /// An action tile that briefly swaps to a checkmark after it runs (or a
+    /// cross when `action` returns false), so a silent action visibly did something.
+    private func confirmingTile(
+        title: String,
+        icon: String,
+        done: String,
+        failed: String = "Failed",
+        action: @escaping () -> Bool
+    ) -> some View {
+        let result = confirmed?.title == title ? confirmed?.succeeded : nil
         return UtilityTile(
-            title: isConfirmed ? done : title,
-            icon: isConfirmed ? "checkmark" : icon,
-            isActive: isConfirmed
+            title: result.map { $0 ? done : failed } ?? title,
+            icon: result.map { $0 ? "checkmark" : "xmark" } ?? icon,
+            isActive: result == true
         ) {
-            action()
+            let succeeded = action()
             confirmTask?.cancel()
-            confirmed = title
+            confirmed = (title, succeeded)
             confirmTask = Task {
                 try? await Task.sleep(for: .seconds(1.4))
                 guard !Task.isCancelled else { return }

@@ -3,11 +3,16 @@ import Foundation
 
 @MainActor
 public enum SystemUtilitiesController {
-    public static func copyLocalIPToClipboard() {
-        let ip = NetworkReader().primaryLocalIPAddress() ?? "Unavailable"
+    /// Returns false, leaving the clipboard alone, when there is no local address.
+    public static func copyLocalIPToClipboard() -> Bool {
+        guard let ip = NetworkReader().primaryLocalIPAddress() else {
+            NSSound.beep()
+            return false
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(ip, forType: .string)
         UtilityFeedback.playSuccess()
+        return true
     }
 
     public static func clearClipboard() {
