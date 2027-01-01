@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 public enum ProcessSort: String, CaseIterable, Identifiable, Sendable {
     case cpu = "CPU"
@@ -31,6 +31,11 @@ public enum ProcessSort: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The given rows in the given order with their latest figures, without those that are gone.
+    static func held(_ ids: [String], from usages: [ProcessUsage]) -> [ProcessUsage] {
+        ids.compactMap { id in usages.first { $0.id == id } }
+    }
+
     private var minimum: Double {
         switch self {
         case .cpu: return 0.05
@@ -44,10 +49,17 @@ public enum ProcessSort: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 final class ProcessMonitor: ObservableObject {
     @Published private(set) var usages: [ProcessUsage] = []
+    /// IDs of the apps that were asked to quit and haven't yet.
+    @Published private(set) var quitting: Set<String> = []
     var sort: ProcessSort = .cpu
+
+    private var quittable: [String: [NSRunningApplication]] = [:]
+    private var isOnScreen = false
 
     /// Runs until the calling task is cancelled, which SwiftUI does when the list goes away.
     func run() async {
+        isOnScreen = true
+        defer { isOnScreen = false }
         let reader = ProcessReader()
         var isFirst = true
         while !Task.isCancelled {
@@ -56,10 +68,66 @@ final class ProcessMonitor: ObservableObject {
                 reader.sample(refreshingMemory: refreshingMemory)
             }.value
             guard !Task.isCancelled else { return }
+            quittable = Self.quittableApps(in: latest)
             usages = latest
             // CPU and disk need a second reading, so take that one sooner.
             try? await Task.sleep(for: .seconds(isFirst ? 1 : 2))
             isFirst = false
         }
+    }
+
+    // MARK: - Quitting
+
+    func canQuit(_ usage: ProcessUsage) -> Bool {
+        quittable[usage.id] != nil
+    }
+
+    /// Asks the app to quit the way its own Quit menu item does, so it can still offer to save.
+    func quit(_ usage: ProcessUsage) {
+        guard let apps = quittable[usage.id], quitting.insert(usage.id).inserted else { return }
+        // False also when it quit in the meantime.
+        guard apps.allSatisfy({ $0.terminate() || $0.isTerminated }) else {
+            quitting.remove(usage.id)
+            UtilityFeedback.showInfo(title: "Couldn’t Quit \(usage.name)", message: "macOS didn’t pass on the request. Try quitting it from the app itself.")
+            return
+        }
+        Task {
+            for _ in 0..<30 where !apps.allSatisfy(\.isTerminated) {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            quitting.remove(usage.id)
+            if apps.allSatisfy(\.isTerminated) {
+                usages.removeAll { $0.id == usage.id }
+            } else if isOnScreen {
+                // Most likely it's asking about unsaved work, maybe behind other windows.
+                apps.first { !$0.isTerminated }?.activate()
+            }
+        }
+    }
+
+    private static func quittableApps(in usages: [ProcessUsage]) -> [String: [NSRunningApplication]] {
+        var running: [String: NSRunningApplication] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            running[String(app.processIdentifier)] = app
+        }
+        var result: [String: [NSRunningApplication]] = [:]
+        for usage in usages where usage.appPath != nil {
+            let apps = usage.processes.compactMap { running[$0.id] }.filter {
+                $0.activationPolicy != .prohibited
+                    && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    && isQuittable(bundlePath: $0.bundleURL?.path ?? "")
+            }
+            if !apps.isEmpty { result[usage.id] = apps }
+        }
+        return result
+    }
+
+    /// Leaves out helpers inside another app, and the parts of macOS that are
+    /// apps too (Finder, Dock, Control Center).
+    nonisolated static func isQuittable(bundlePath: String) -> Bool {
+        bundlePath.hasSuffix(".app")
+            && !bundlePath.contains(".app/")
+            && !bundlePath.hasPrefix("/System/Library/")
+            && !bundlePath.hasPrefix("/Library/Apple/")
     }
 }

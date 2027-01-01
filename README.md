@@ -42,10 +42,10 @@
 Temperature, memory and CPU by default. Network rate, battery level and uptime are one switch away in Settings.
 
 **The dashboard**
-Live graphs for CPU (user and system), memory (with a one-click **Free** button), network and GPU, plus storage, fan speed and battery. MacBook Pros and other Macs with fans get a Fan tile showing each fan's RPM and how hard it's working; fanless Macs like the MacBook Air don't show it. On a MacBook, the Battery tile shows time left or time to full, how many watts the Mac is drawing, battery health, cycle count and battery temperature. Hover over it for full-charge capacity against design capacity. Every section can be shown or hidden.
+Live graphs for CPU (user and system), memory, network and GPU, plus storage, fan speed and battery. MacBook Pros and other Macs with fans get a Fan tile showing each fan's RPM and how hard it's working; fanless Macs like the MacBook Air don't show it. On a MacBook, the Battery tile shows time left or time to full, how many watts the Mac is drawing, battery health, cycle count and battery temperature. Hover over it for full-charge capacity against design capacity. Every section can be shown or hidden.
 
 **What's using it**
-Click the CPU, Memory or Storage tile to see which apps use the most CPU, memory or disk. An app's helper processes are counted with it, so a browser is one row instead of thirty. Click the row to see each of them.
+Click the CPU, Memory or Storage tile to see which apps use the most CPU, memory or disk. An app's helper processes are counted with it, so a browser is one row instead of thirty. Click the row to see each of them. Point at an app and click **Quit** to close it; it can still ask you to save your work.
 
 **Honest numbers**
 Memory is counted the way Activity Monitor counts it. Battery health is the same Maximum Capacity that System Settings shows, and the time left is macOS's own estimate. Temperature and fan speed come straight from the Mac's System Management Controller (AppleSMC), not a rough thermal state. GPU use comes from the GPU driver's own statistics.

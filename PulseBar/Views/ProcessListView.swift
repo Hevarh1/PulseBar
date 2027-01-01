@@ -10,6 +10,10 @@ struct ProcessListView: View {
     @StateObject private var monitor = ProcessMonitor()
     /// IDs of the apps whose processes are listed under them.
     @State private var expanded: Set<String>
+    @State private var hovered: String?
+    /// The rows' order while the pointer is over them. Without it, a row could
+    /// move away right before a click on Quit and another app would get it.
+    @State private var heldOrder: [String]?
 
     private static let maxRows = 15
 
@@ -62,23 +66,29 @@ struct ProcessListView: View {
         .glassPlatter()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Processes by \(sort.rawValue)")
-        .onChange(of: sort, initial: true) { monitor.sort = sort }
+        .onChange(of: sort, initial: true) {
+            monitor.sort = sort
+            heldOrder = nil
+        }
         .task { await monitor.run() }
     }
 
     @ViewBuilder
     private var rows: some View {
-        if let top = sort.top(Self.maxRows, of: monitor.usages) {
+        if let current = sort.top(Self.maxRows, of: monitor.usages) {
+            let held = ProcessSort.held(heldOrder ?? [], from: monitor.usages)
+            let top = held.isEmpty ? current : held
             if top.isEmpty {
                 message("None of your apps are using the \(sort == .cpu ? "CPU" : sort.rawValue.lowercased()) right now")
             } else {
-                let largest = top.first.flatMap(sort.value) ?? 0
+                let largest = top.compactMap(sort.value).max() ?? 0
                 ScrollView(.vertical) {
                     VStack(spacing: 3) {
                         ForEach(top) { usage in
                             rows(for: usage, largest: largest)
                         }
                     }
+                    .onHover { heldOrder = $0 ? top.map(\.id) : nil }
                 }
                 .scrollIndicators(.automatic)
             }
@@ -91,31 +101,53 @@ struct ProcessListView: View {
     @ViewBuilder
     private func rows(for usage: ProcessUsage, largest: Double) -> some View {
         let share = { (item: ProcessUsage) in largest > 0 ? (sort.value(of: item) ?? 0) / largest : 0 }
+        let isOpen = expanded.contains(usage.id)
+        if monitor.canQuit(usage) {
+            let isQuitting = monitor.quitting.contains(usage.id)
+            let showsQuit = isQuitting || hovered == usage.id
+            row(for: usage, share: share(usage), isOpen: isOpen, trailingInset: showsQuit ? QuitButton.width + 6 : 0)
+                // On top of the row, which is a button itself.
+                .overlay(alignment: .trailing) {
+                    if showsQuit {
+                        QuitButton(name: usage.name, isQuitting: isQuitting) { monitor.quit(usage) }
+                            .padding(.trailing, 4)
+                    }
+                }
+                .onHover { inside in
+                    if inside { hovered = usage.id } else if hovered == usage.id { hovered = nil }
+                }
+                .accessibilityAction(named: "Quit \(usage.name)") { monitor.quit(usage) }
+        } else {
+            row(for: usage, share: share(usage), isOpen: isOpen, trailingInset: 0)
+        }
+
+        if isOpen, usage.processes.count > 1 {
+            ForEach(sort.heaviestFirst(usage.processes)) { process in
+                SubprocessRow(
+                    process: process,
+                    value: sort.value(of: process) == nil ? "—" : text(for: process),
+                    share: share(process),
+                    tint: tint
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(for usage: ProcessUsage, share: Double, isOpen: Bool, trailingInset: CGFloat) -> some View {
         if usage.processes.count > 1 {
-            let isOpen = expanded.contains(usage.id)
             Button {
                 if isOpen { expanded.remove(usage.id) } else { expanded.insert(usage.id) }
             } label: {
-                ProcessRow(usage: usage, value: text(for: usage), share: share(usage), tint: tint, isOpen: isOpen)
+                ProcessRow(usage: usage, value: text(for: usage), share: share, tint: tint, isOpen: isOpen, trailingInset: trailingInset)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(isOpen ? "Hide its processes" : "Show its \(usage.processes.count) processes")
             .accessibilityLabel("\(usage.name), \(text(for: usage)), \(usage.processes.count) processes")
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-
-            if isOpen {
-                ForEach(sort.heaviestFirst(usage.processes)) { process in
-                    SubprocessRow(
-                        process: process,
-                        value: sort.value(of: process) == nil ? "—" : text(for: process),
-                        share: share(process),
-                        tint: tint
-                    )
-                }
-            }
         } else {
-            ProcessRow(usage: usage, value: text(for: usage), share: share(usage), tint: tint)
+            ProcessRow(usage: usage, value: text(for: usage), share: share, tint: tint, trailingInset: trailingInset)
         }
     }
 
@@ -159,6 +191,8 @@ private struct ProcessRow: View {
     let tint: Color
     /// Nil when there is nothing to open.
     var isOpen: Bool?
+    /// Room for the Quit button.
+    var trailingInset: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 8) {
@@ -189,6 +223,7 @@ private struct ProcessRow: View {
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, 8)
+        .padding(.trailing, trailingInset)
         .frame(height: 24)
         .background(alignment: .leading) { ShareBar(share: share, color: tint.opacity(0.22)) }
         .accessibilityElement(children: .ignore)
@@ -205,6 +240,35 @@ private struct ProcessRow: View {
                 .font(.system(size: 11))
                 .foregroundStyle(DesignTokens.secondaryText)
         }
+    }
+}
+
+private struct QuitButton: View {
+    static let width: CGFloat = 40
+
+    let name: String
+    let isQuitting: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isQuitting {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Text("Quit")
+                }
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.primary)
+            .frame(width: Self.width, height: 18)
+            .background(Color.primary.opacity(0.14), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(isQuitting)
+        .help("Quit \(name). It can still ask you to save.")
+        .accessibilityLabel(isQuitting ? "Quitting \(name)" : "Quit \(name)")
     }
 }
 

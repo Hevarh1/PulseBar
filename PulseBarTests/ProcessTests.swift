@@ -71,6 +71,20 @@ final class ProcessTests: XCTestCase {
         XCTAssertEqual(ProcessSort.cpu.top(5, of: [ProcessUsage(id: "x", name: "x", appPath: nil)]), nil, "not measured yet")
     }
 
+    func testOnlyRealAppsCanBeQuit() {
+        XCTAssertTrue(ProcessMonitor.isQuittable(bundlePath: "/Applications/Code.app"))
+        XCTAssertTrue(ProcessMonitor.isQuittable(bundlePath: "/System/Applications/Music.app"))
+        XCTAssertFalse(ProcessMonitor.isQuittable(bundlePath: "/System/Library/CoreServices/Finder.app"))
+        XCTAssertFalse(ProcessMonitor.isQuittable(bundlePath: "/Library/Apple/System/Library/PrivateFrameworks/X.framework/Updater.app"))
+        XCTAssertFalse(ProcessMonitor.isQuittable(bundlePath: "/Applications/Code.app/Contents/Frameworks/Code Helper.app"))
+        XCTAssertFalse(ProcessMonitor.isQuittable(bundlePath: ""))
+    }
+
+    func testHeldRowsKeepTheirOrder() {
+        let usages = ["a", "b", "c"].map { ProcessUsage(id: $0, name: $0, appPath: nil) }
+        XCTAssertEqual(ProcessSort.held(["c", "gone", "a"], from: usages).map(\.id), ["c", "a"])
+    }
+
     /// A busy thread for about a second must show up as roughly one core.
     func testMeasuresThisProcess() throws {
         let reader = ProcessReader()

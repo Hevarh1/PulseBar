@@ -344,14 +344,10 @@ public struct DashboardView: View {
                 )
                 .graphWell()
 
-                HStack {
-                    Text("\(Formatters.formatBytes(snapshot.memory.usedBytes)) / \(Formatters.formatBytes(snapshot.memory.totalBytes))")
-                        .font(.system(size: 10))
-                        .foregroundStyle(DesignTokens.secondaryText)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    MemoryFreeButton()
-                }
+                Text("\(Formatters.formatBytes(snapshot.memory.usedBytes)) / \(Formatters.formatBytes(snapshot.memory.totalBytes))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(DesignTokens.secondaryText)
+                    .lineLimit(1)
             }
         }
     }
@@ -837,52 +833,6 @@ public struct DashboardView: View {
         case .fair: return .yellow
         case .serious: return .orange
         case .critical: return .red
-        }
-    }
-}
-
-/// Memory tile action: asks macOS (with an administrator prompt) to purge
-/// inactive file cache, then shows how much it reclaimed.
-private struct MemoryFreeButton: View {
-    @ObservedObject private var cleaner = MemoryCleaner.shared
-
-    var body: some View {
-        Button {
-            cleaner.free()
-        } label: {
-            HStack(spacing: 4) {
-                switch cleaner.phase {
-                case .idle:
-                    Image(systemName: "sparkles")
-                    Text("Free")
-                case .working:
-                    ProgressView().controlSize(.mini)
-                    Text("Freeing")
-                case .done(let summary):
-                    Image(systemName: "checkmark")
-                    Text(summary)
-                }
-            }
-            .font(.system(size: 10, weight: .semibold))
-            .lineLimit(1)
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Color.primary.opacity(0.12), in: Capsule())
-            .contentShape(Capsule())
-            .animation(.smooth(duration: 0.2), value: cleaner.phase)
-        }
-        .buttonStyle(PressableButtonStyle())
-        .disabled(cleaner.phase == .working)
-        .help("Purge inactive memory cache (asks for your password)")
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        switch cleaner.phase {
-        case .idle: return "Free up memory"
-        case .working: return "Freeing memory"
-        case .done(let summary): return summary
         }
     }
 }
