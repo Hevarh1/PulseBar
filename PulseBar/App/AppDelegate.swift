@@ -11,6 +11,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarController = MenuBarController()
         AppUpdater.shared.startAutomaticChecks()
         UsageReporter.shared.start()
+        pauseSamplingWhileDisplaysSleep()
+    }
+
+    private func pauseSamplingWhileDisplaysSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        for (name, asleep) in [
+            (NSWorkspace.screensDidSleepNotification, true),
+            (NSWorkspace.screensDidWakeNotification, false)
+        ] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { MetricsCoordinator.shared.setDisplaysAsleep(asleep) }
+            }
+        }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {

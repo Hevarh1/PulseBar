@@ -262,7 +262,9 @@ public final class AppUpdater: ObservableObject {
             downloadObservation = task.progress.observe(\.fractionCompleted) { progress, _ in
                 let fraction = progress.fractionCompleted
                 Task { @MainActor in
-                    guard case .downloading = AppUpdater.shared.status else { return }
+                    // Arrives for every chunk; the window only shows whole percents.
+                    guard case .downloading(let shown) = AppUpdater.shared.status,
+                          Int(fraction * 100) > Int(shown * 100) else { return }
                     AppUpdater.shared.status = .downloading(fraction)
                 }
             }

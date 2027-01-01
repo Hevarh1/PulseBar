@@ -34,6 +34,9 @@ enum AppIcon {
     /// `applicationImage` on every refresh re-decoded and rescaled it each second.
     static let dashboardIcon: NSImage? = applicationImage.map { rendered($0, points: 28) }
 
+    /// The icon at 80pt for the update window, which redraws as a download advances.
+    static let updateIcon: NSImage? = applicationImage.map { rendered($0, points: 80) }
+
     private static func rendered(_ source: NSImage, points: CGFloat) -> NSImage {
         let pixels = Int(points * 2)
         guard let rep = NSBitmapImageRep(

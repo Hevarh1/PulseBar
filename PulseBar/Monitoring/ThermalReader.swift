@@ -12,6 +12,8 @@ public final class ThermalReader: @unchecked Sendable {
     private typealias IOHIDEventGetFloatValueType = @convention(c) (AnyObject, Int32) -> Double
     private typealias IOHIDServiceClientCopyPropertyType = @convention(c) (AnyObject, CFString) -> Unmanaged<CFTypeRef>?
 
+    /// Set up on first use: most Macs answer through the SMC and never need it.
+    private var isHIDSetUp = false
     private var hidClient: AnyObject?
     private var copyServicesFn: IOHIDEventSystemClientCopyServicesType?
     private var copyEventFn: IOHIDServiceClientCopyEventWithType?
@@ -41,9 +43,7 @@ public final class ThermalReader: @unchecked Sendable {
 
     private let smc = SMCConnection.shared
 
-    public init() {
-        setupHIDClient()
-    }
+    public init() {}
 
     public func sample() -> ThermalSample {
         let state = ProcessInfo.processInfo.thermalState
@@ -178,6 +178,10 @@ public final class ThermalReader: @unchecked Sendable {
     }
 
     private func readHIDDieTemperature() -> Double? {
+        if !isHIDSetUp {
+            isHIDSetUp = true
+            setupHIDClient()
+        }
         guard let copyEvent = copyEventFn, let getFloat = getFloatFn else { return nil }
         var dieTemps: [Double] = []
         for service in hidServices() {

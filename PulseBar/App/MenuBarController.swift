@@ -13,7 +13,9 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
     /// macOS 14–15: classic popover.
     private var popover: NSPopover?
     private var cancellables = Set<AnyCancellable>()
-    private var lastSignatures: [MenuBarMetricKind: String] = [:]
+    private var lastValues: [MenuBarMetricKind: String] = [:]
+    /// The whole numbers on show, for `MenuBarRenderer.steadied`.
+    private var shownNumbers: [MenuBarMetricKind: Double] = [:]
     private var lastKindOrder: [MenuBarMetricKind] = []
 
     public override init() {
@@ -157,23 +159,27 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
     private func update(kind: MenuBarMetricKind, snapshot: SystemSnapshot, force: Bool) {
         guard let item = statusItems[kind] else { return }
         let settings = AppSettings.shared
-        let signature = MenuBarRenderer.signature(kind: kind, snapshot: snapshot, settings: settings)
-        guard force || lastSignatures[kind] != signature else { return }
-        lastSignatures[kind] = signature
+        let value: String
+        if let reading = MenuBarRenderer.reading(for: kind, snapshot: snapshot, settings: settings) {
+            let number = MenuBarRenderer.steadied(reading, shown: shownNumbers[kind])
+            shownNumbers[kind] = number
+            value = "\(Int(number))\(kind == .temperature ? "°" : "%")"
+        } else {
+            shownNumbers[kind] = nil
+            value = MenuBarRenderer.displayValue(for: kind, snapshot: snapshot, settings: settings)
+        }
+        guard force || lastValues[kind] != value else { return }
+        lastValues[kind] = value
 
         item.button?.image = MetricStatusImage.make(
-            value: MenuBarRenderer.displayValue(for: kind, snapshot: snapshot, settings: settings),
+            value: value,
             label: kind.shortLabel,
             width: MenuBarRenderer.itemWidth(for: kind)
         )
-        item.button?.toolTip = MenuBarRenderer.accessibilityDescription(
-            kind: kind,
-            snapshot: snapshot,
-            settings: settings
-        )
+        item.button?.toolTip = "\(kind.shortLabel) \(value)"
         // The value text fields are hidden from accessibility, so name the button.
         item.button?.setAccessibilityLabel(
-            "PulseBar, \(kind.spokenName) \(MenuBarRenderer.displayValue(for: kind, snapshot: snapshot, settings: settings))"
+            "PulseBar, \(kind.spokenName) \(value)"
         )
     }
 

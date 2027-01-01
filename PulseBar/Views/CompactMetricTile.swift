@@ -40,8 +40,7 @@ public struct CompactMetricTile<Content: View>: View {
     }
 }
 
-/// Large monospaced value. Updates in place, without a rolling transition:
-/// animating every value each second kept the CPU busy.
+/// Large monospaced value whose digits roll when it changes (see `RollingNumber`).
 public struct LiveMetricValue: View {
     public let text: String
     public let size: CGFloat
@@ -52,9 +51,15 @@ public struct LiveMetricValue: View {
     }
 
     public var body: some View {
+        // The invisible text sets the size and baseline; the layers draw on top.
         Text(text)
             .font(.system(size: size, weight: .semibold, design: .rounded))
             .monospacedDigit()
-            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .opacity(0)
+            .overlay { RollingNumber(text: text, size: size) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(text)
     }
 }
