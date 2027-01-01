@@ -31,9 +31,15 @@ public final class AppUpdater: ObservableObject {
     private static let lastCheckKey = "lastUpdateCheckAt"
     private static let zipAssetName = "PulseBar.app.zip"
     private static let minimumCheckInterval: TimeInterval = 60 * 60 * 6
+    /// How often to look whether a check is due. Also the retry delay after a failed one.
+    private static let recheckInterval: TimeInterval = 60 * 60
+    /// After "Later", wait this long before showing the same version again.
+    private static let promptInterval: TimeInterval = 60 * 60 * 24
 
     @Published public private(set) var status: Status = .idle
     private var downloadObservation: NSKeyValueObservation?
+    private var checkTimer: Timer?
+    private var lastPrompt: (version: String, date: Date)?
 
     private let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -52,23 +58,53 @@ public final class AppUpdater: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     }
 
-    /// Automatic background check shortly after launch (respects prefs + throttle).
-    public func scheduleAutomaticCheckIfNeeded() {
-        guard AppSettings.shared.checkForUpdatesAutomatically else { return }
-        let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date
-        if let last, Date().timeIntervalSince(last) < Self.minimumCheckInterval {
-            return
-        }
+    /// Checks shortly after launch, then keeps checking while the app runs,
+    /// since PulseBar often stays open for weeks.
+    public func startAutomaticChecks() {
+        guard checkTimer == nil else { return }
         Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            await checkForUpdates(interactive: false)
+            await checkAutomaticallyIfDue()
         }
+        let timer = Timer(timeInterval: Self.recheckInterval, repeats: true) { _ in
+            Task { @MainActor in await AppUpdater.shared.checkAutomaticallyIfDue() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        checkTimer = timer
+    }
+
+    private func checkAutomaticallyIfDue() async {
+        let last = UserDefaults.standard.object(forKey: Self.lastCheckKey) as? Date
+        guard AppSettings.shared.checkForUpdatesAutomatically,
+              Self.isCheckDue(last: last, now: Date()),
+              // Don't change the status under an update window someone is reading.
+              !UpdateWindowController.shared.isOpen else { return }
+        await checkForUpdates(interactive: false)
+    }
+
+    static func isCheckDue(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        // A date in the future means the clock was changed.
+        return last > now || now.timeIntervalSince(last) >= minimumCheckInterval
+    }
+
+    static func shouldPrompt(
+        version: String,
+        skipped: String?,
+        lastPrompt: (version: String, date: Date)?,
+        now: Date
+    ) -> Bool {
+        if version == skipped { return false }
+        guard let lastPrompt, lastPrompt.version == version else { return true }
+        return now.timeIntervalSince(lastPrompt.date) >= promptInterval
     }
 
     public func checkForUpdates(interactive: Bool) async {
         if case .downloading = status { return }
         if case .installing = status { return }
+        if case .checking = status { return }
 
+        let previousStatus = status
         status = .checking
         do {
             let info = try await fetchLatestUpdate()
@@ -85,30 +121,38 @@ public final class AppUpdater: ObservableObject {
                 return
             }
 
-            let skipped = UserDefaults.standard.string(forKey: Self.skippedVersionKey)
-            if !interactive, skipped == info.version {
-                status = .available(info)
-                return
-            }
-
             status = .available(info)
-            if interactive || skipped != info.version {
-                UpdateWindowController.shared.show(info)
+            let skipped = UserDefaults.standard.string(forKey: Self.skippedVersionKey)
+            if interactive || Self.shouldPrompt(version: info.version, skipped: skipped, lastPrompt: lastPrompt, now: Date()) {
+                lastPrompt = (info.version, Date())
+                // An automatic prompt must not take the keyboard: Return installs.
+                UpdateWindowController.shared.show(info, takingFocus: interactive)
             }
         } catch {
+            guard interactive else {
+                // Nobody asked, and it is retried within the hour.
+                status = previousStatus
+                return
+            }
             let message = error.localizedDescription
             status = .failed(message)
-            if interactive {
-                presentAlert(title: "Update Check Failed", message: message)
-            }
+            presentAlert(title: "Update Check Failed", message: message)
         }
     }
 
     public func installUpdate(_ info: UpdateInfo) {
-        guard installedAppURL() != nil else {
+        guard let installedApp = installedAppURL() else {
             presentAlert(
                 title: "Can’t Install Update",
                 message: "Updates only work from an installed PulseBar.app (not `swift run`). Download the release and replace the app once, then in-app updates will work."
+            )
+            return
+        }
+        // Find out now, not after quitting, that the app can't be replaced.
+        guard Self.canReplace(appAt: installedApp) else {
+            presentAlert(
+                title: "Can’t Install Update",
+                message: "PulseBar can’t replace itself where it is now. Quit PulseBar, move it to your Applications folder, open it from there and try again."
             )
             return
         }
@@ -178,6 +222,9 @@ public final class AppUpdater: ObservableObject {
             try await Task.detached(priority: .userInitiated) {
                 try UpdateSignatureVerifier.verify(appAt: extractedApp)
             }.value
+            guard Self.runsOnThisMac(appAt: extractedApp) else {
+                throw UpdateError.unsupportedProcessor
+            }
             try stageReplacement(newApp: extractedApp)
             UserDefaults.standard.set(nil, forKey: Self.skippedVersionKey)
             // Replacement script relaunches after we quit.
@@ -260,6 +307,33 @@ public final class AppUpdater: ObservableObject {
         return nil
     }
 
+    /// False when the folder is read-only, including the hidden read-only copy
+    /// macOS runs when a downloaded app is opened without being moved first.
+    static func canReplace(appAt url: URL) -> Bool {
+        !url.path.contains("/AppTranslocation/")
+            && FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
+    }
+
+    /// Releases are built for Apple silicon only, so an Intel Mac (running a copy
+    /// built from source) must not swap its working app for one that can't open.
+    static func runsOnThisMac(appAt url: URL) -> Bool {
+        let architectures = Bundle(url: url)?.executableArchitectures?.map(\.intValue) ?? []
+        return architectures.contains { supportedArchitectures.contains($0) }
+    }
+
+    private static let supportedArchitectures: [Int] = {
+        #if arch(arm64)
+        return [NSBundleExecutableArchitectureARM64]
+        #else
+        var isAppleSilicon: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        let status = sysctlbyname("hw.optional.arm64", &isAppleSilicon, &size, nil, 0)
+        return status == 0 && isAppleSilicon == 1
+            ? [NSBundleExecutableArchitectureARM64, NSBundleExecutableArchitectureX86_64]
+            : [NSBundleExecutableArchitectureX86_64]
+        #endif
+    }()
+
     private func stageReplacement(newApp: URL) throws {
         guard let destination = installedAppURL() else {
             throw UpdateError.notBundledApp
@@ -269,19 +343,7 @@ public final class AppUpdater: ObservableObject {
         let scriptURL = fm.temporaryDirectory.appendingPathComponent("pulsebar-update-\(UUID().uuidString).sh")
         let pid = ProcessInfo.processInfo.processIdentifier
 
-        let script = """
-        #!/bin/bash
-        set -euo pipefail
-        PID="\(pid)"
-        SRC=\(shellEscape(newApp.path))
-        DST=\(shellEscape(destination.path))
-        while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-        sleep 0.4
-        rm -rf "$DST"
-        /usr/bin/ditto "$SRC" "$DST"
-        /usr/bin/open "$DST"
-        rm -f -- "$0"
-        """
+        let script = Self.replacementScript(pid: pid, source: newApp, destination: destination)
         try script.write(to: scriptURL, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
@@ -293,13 +355,46 @@ public final class AppUpdater: ObservableObject {
         try proc.run()
     }
 
+    /// Waits for the app to quit, swaps in the new version and reopens it.
+    ///
+    /// The new app is copied next to the old one first and the old one is only
+    /// moved aside, so if any step fails the old version is still there. Either
+    /// way the app is opened again.
+    static func replacementScript(
+        pid: Int32,
+        source: URL,
+        destination: URL,
+        openCommand: String = "/usr/bin/open"
+    ) -> String {
+        """
+        #!/bin/bash
+        PID="\(pid)"
+        SRC=\(shellEscape(source.path))
+        DST=\(shellEscape(destination.path))
+        STAGED="$(dirname "$DST")/.PulseBar-new-$$.app"
+        OLD="$(dirname "$DST")/.PulseBar-old-$$.app"
+        while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
+        sleep 0.4
+        if /usr/bin/ditto "$SRC" "$STAGED" && mv "$DST" "$OLD"; then
+          if mv "$STAGED" "$DST"; then
+            rm -rf "$OLD"
+          else
+            mv "$OLD" "$DST"
+          fi
+        fi
+        rm -rf "$STAGED"
+        \(openCommand) "$DST"
+        rm -f -- "$0"
+        """
+    }
+
     // MARK: - UI
 
     private func presentAlert(title: String, message: String) {
         UtilityFeedback.showInfo(title: title, message: message)
     }
 
-    private func shellEscape(_ path: String) -> String {
+    private static func shellEscape(_ path: String) -> String {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
@@ -371,6 +466,7 @@ private enum UpdateError: LocalizedError {
     case downloadFailed
     case extractFailed
     case notBundledApp
+    case unsupportedProcessor
 
     var errorDescription: String? {
         switch self {
@@ -380,6 +476,8 @@ private enum UpdateError: LocalizedError {
         case .downloadFailed: return "The download failed."
         case .extractFailed: return "Couldn’t unpack the update archive."
         case .notBundledApp: return "PulseBar isn’t running from an installed .app."
+        case .unsupportedProcessor:
+            return "This release doesn’t run on this Mac’s processor, so it wasn’t installed. On an Intel Mac, update by building PulseBar from source."
         }
     }
 }

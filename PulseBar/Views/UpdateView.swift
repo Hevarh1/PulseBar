@@ -248,13 +248,16 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var host: NSHostingController<UpdateView>?
 
-    func show(_ info: AppUpdater.UpdateInfo) {
+    var isOpen: Bool { window != nil }
+
+    /// - Parameter takingFocus: False for automatic prompts, which appear on top
+    ///   without taking the keyboard from the app in use.
+    func show(_ info: AppUpdater.UpdateInfo, takingFocus: Bool = true) {
         let view = UpdateView(info: info, updater: .shared) { [weak self] in self?.window?.close() }
 
         if let window, let host {
             host.rootView = view
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            present(window, takingFocus: takingFocus)
             return
         }
 
@@ -273,8 +276,16 @@ final class UpdateWindowController: NSObject, NSWindowDelegate {
 
         self.window = window
         self.host = host
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        present(window, takingFocus: takingFocus)
+    }
+
+    private func present(_ window: NSWindow, takingFocus: Bool) {
+        if takingFocus {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            window.orderFrontRegardless()
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
