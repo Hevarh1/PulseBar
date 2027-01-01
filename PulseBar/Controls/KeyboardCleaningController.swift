@@ -13,20 +13,39 @@ private final class CleanKeyTapBox: NSObject {
     var onEsc: ((Bool) -> Void)?
 }
 
+/// Brightness, volume and playback keys don't arrive as key presses but as
+/// "system defined" events with this subtype. Other subtypes include mouse
+/// buttons, which must get through so the Exit button works.
+enum SpecialKeyEvent {
+    static let eventType: UInt32 = 14 // NX_SYSDEFINED
+    private static let keySubtype: Int16 = 8 // NX_SUBTYPE_AUX_CONTROL_BUTTONS
+
+    static func matches(type: UInt32, subtype: Int16?) -> Bool {
+        type == eventType && subtype == keySubtype
+    }
+}
+
 private func cleanKeyTapCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
     event: CGEvent,
     refcon: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
-    guard let refcon else { return Unmanaged.passRetained(event) }
+    guard let refcon else { return Unmanaged.passUnretained(event) }
     let box = Unmanaged<CleanKeyTapBox>.fromOpaque(refcon).takeUnretainedValue()
 
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         if let port = box.machPort {
             CGEvent.tapEnable(tap: port, enable: true)
         }
-        return Unmanaged.passRetained(event)
+        return Unmanaged.passUnretained(event)
+    }
+
+    if type.rawValue == SpecialKeyEvent.eventType {
+        let subtype = NSEvent(cgEvent: event)?.subtype.rawValue
+        return SpecialKeyEvent.matches(type: type.rawValue, subtype: subtype)
+            ? nil
+            : Unmanaged.passUnretained(event)
     }
 
     switch type {
@@ -37,7 +56,7 @@ private func cleanKeyTapCallback(
         }
         return nil
     default:
-        return Unmanaged.passRetained(event)
+        return Unmanaged.passUnretained(event)
     }
 }
 
@@ -333,6 +352,7 @@ public final class KeyboardCleaningController: ObservableObject {
             (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << SpecialKeyEvent.eventType)
 
         let box = CleanKeyTapBox()
         box.onEsc = { down in
@@ -442,7 +462,7 @@ private final class CleanOverlayWindow: NSWindow {
         )
         let subtitle = Self.makeLabel(
             mode == .keyboard
-                ? "All keys are blocked while you wipe."
+                ? "Keys are blocked while you wipe, except power (Touch ID)."
                 : "Wipe away. Move the mouse to see this again.",
             size: 14,
             weight: .regular,
