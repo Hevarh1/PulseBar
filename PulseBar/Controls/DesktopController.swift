@@ -36,6 +36,9 @@ public final class DesktopController: ObservableObject {
 
     @Published public private(set) var isDesktopIconsHidden: Bool = false
 
+    /// Serial, so quick toggles are written in order.
+    private let changes = DispatchQueue(label: "com.pulsebar.desktop-icons", qos: .utility)
+
     private init() {
         isDesktopIconsHidden = !FinderDesktopPreferences.readCreateDesktop()
     }
@@ -48,9 +51,14 @@ public final class DesktopController: ObservableObject {
         let hide = !isDesktopIconsHidden
         isDesktopIconsHidden = hide
 
-        Task.detached(priority: .utility) {
+        changes.async {
             FinderDesktopPreferences.writeCreateDesktop(!hide)
             FinderDesktopPreferences.restartFinder()
         }
+    }
+
+    /// Blocks until queued changes are written. Call before quitting.
+    public func finishPendingChanges() {
+        changes.sync {}
     }
 }

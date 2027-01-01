@@ -14,6 +14,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        // Bring back the desktop icons Meeting Mode hid, before the process exits.
+        MeetingModeController.shared.deactivate()
+        DesktopController.shared.finishPendingChanges()
         PowerController.shared.disableKeepAwake()
         MetricsCoordinator.shared.stopSampling()
     }
