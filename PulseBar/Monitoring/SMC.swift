@@ -42,6 +42,8 @@ final class SMCConnection: @unchecked Sendable {
 
     private var connection: io_connect_t = 0
     private let lock = NSLock()
+    /// A key's size and type never change, so look each one up only once.
+    private var keyInfo: [UInt32: (size: UInt32, type: UInt32)] = [:]
 
     var isAvailable: Bool { connection != 0 }
 
@@ -77,21 +79,30 @@ final class SMCConnection: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
 
-        var infoIn = SMCKeyData()
-        infoIn.key = code
-        infoIn.data8 = Self.readKeyInfo
-        guard let info = call(&infoIn), info.result == 0, info.dataSize > 0, info.dataSize <= 32 else {
-            return nil
-        }
+        guard let info = info(for: code) else { return nil }
 
         var readIn = SMCKeyData()
         readIn.key = code
-        readIn.dataSize = info.dataSize
+        readIn.dataSize = info.size
         readIn.data8 = Self.readBytes
         guard let read = call(&readIn), read.result == 0 else { return nil }
 
         let all = withUnsafeBytes(of: read.bytes) { Array($0) }
-        return (SMCValue.typeString(info.dataType), Array(all.prefix(Int(info.dataSize))))
+        return (SMCValue.typeString(info.type), Array(all.prefix(Int(info.size))))
+    }
+
+    /// Call with `lock` held.
+    private func info(for code: UInt32) -> (size: UInt32, type: UInt32)? {
+        if let known = keyInfo[code] { return known }
+        var input = SMCKeyData()
+        input.key = code
+        input.data8 = Self.readKeyInfo
+        guard let output = call(&input), output.result == 0, output.dataSize > 0, output.dataSize <= 32 else {
+            return nil
+        }
+        let info = (size: output.dataSize, type: output.dataType)
+        keyInfo[code] = info
+        return info
     }
 
     private func call(_ input: inout SMCKeyData) -> SMCKeyData? {
