@@ -34,9 +34,20 @@ public enum MenuBarMetricKind: String, CaseIterable, Equatable {
 
 @MainActor
 public enum MenuBarRenderer {
-    /// Compact metric column (~28–30 pt). Keep narrow so digits don't look oversized.
-    public static let itemHeight: CGFloat = 18
-    public static let itemWidth: CGFloat = 29
+    /// Not the full 13pt `menuBarFont`: that is sized for one-line menu titles
+    /// and looks huge in a two-line column.
+    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+
+    /// Column width, fixed per metric so the bar doesn't jiggle as digits change,
+    /// and just wide enough for the metric's longest value.
+    static func itemWidth(for kind: MenuBarMetricKind) -> CGFloat {
+        switch kind {
+        case .temperature: return 29
+        case .memory, .cpu, .battery: return 33
+        case .network: return 39
+        case .uptime: return 52
+        }
+    }
 
     public static func enabledKinds(settings: AppSettings, snapshot: SystemSnapshot) -> [MenuBarMetricKind] {
         var kinds: [MenuBarMetricKind] = []
@@ -76,7 +87,7 @@ public enum MenuBarRenderer {
         case .battery:
             return "\(snapshot.battery.percentage)%"
         case .uptime:
-            return Formatters.formatUptime(seconds: snapshot.uptime.uptimeSeconds)
+            return formatUptime(snapshot.uptime.uptimeSeconds)
         }
     }
 
@@ -84,9 +95,18 @@ public enum MenuBarRenderer {
         "\(kind.shortLabel) \(displayValue(for: kind, snapshot: snapshot, settings: settings))"
     }
 
-    private static func formatNetworkRate(_ bytesPerSec: Double) -> String {
+    /// Drops the minutes after a day, to fit the column.
+    static func formatUptime(_ seconds: TimeInterval) -> String {
+        let hours = Int(seconds) / 3600
+        return hours >= 24 ? "\(hours / 24)d \(hours % 24)h" : Formatters.formatUptime(seconds: seconds)
+    }
+
+    static func formatNetworkRate(_ bytesPerSec: Double) -> String {
         if bytesPerSec < 1024 { return "\(Int(bytesPerSec))B" }
         if bytesPerSec < 1024 * 1024 { return String(format: "%.0fK", bytesPerSec / 1024) }
-        return String(format: "%.1fM", bytesPerSec / (1024 * 1024))
+        let megabytes = bytesPerSec / (1024 * 1024)
+        if megabytes < 99.95 { return String(format: "%.1fM", megabytes) }
+        if megabytes < 1000 { return String(format: "%.0fM", megabytes) }
+        return String(format: "%.1fG", megabytes / 1024)
     }
 }
