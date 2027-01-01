@@ -26,6 +26,7 @@ public final class MetricsCoordinator: ObservableObject {
     private let gpuReader = GPUReader()
 
     private var timerTask: Task<Void, Never>?
+    private var areDisplaysAsleep = false
     private let maxHistoryLength = 60
 
     private var cpuHistory: [Double] = []
@@ -64,6 +65,10 @@ public final class MetricsCoordinator: ObservableObject {
     /// Restart the sampling loop using saved settings and current dashboard visibility.
     public func restartSampling() {
         timerTask?.cancel()
+        guard !areDisplaysAsleep else {
+            isRunning = false
+            return
+        }
         isRunning = true
 
         let dashboardVisible = isDashboardVisible
@@ -71,6 +76,8 @@ public final class MetricsCoordinator: ObservableObject {
         let openInterval = max(0.5, AppSettings.shared.samplingInterval)
         let idleInterval = max(0.5, AppSettings.shared.menuBarSamplingInterval)
         let interval = dashboardVisible ? openInterval : idleInterval
+        // Slack lets macOS group wake-ups with other work, which saves battery.
+        let tolerance = dashboardVisible ? 0 : interval * 0.2
         let priority: TaskPriority = dashboardVisible ? .userInitiated : .utility
 
         let cpuReader = self.cpuReader
@@ -146,12 +153,19 @@ public final class MetricsCoordinator: ObservableObject {
                 }
 
                 do {
-                    try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                    try await Task.sleep(for: .seconds(interval), tolerance: .seconds(tolerance))
                 } catch {
                     break
                 }
             }
         }
+    }
+
+    /// Nobody can see the numbers while every display is asleep.
+    public func setDisplaysAsleep(_ asleep: Bool) {
+        guard areDisplaysAsleep != asleep else { return }
+        areDisplaysAsleep = asleep
+        restartSampling()
     }
 
     /// Kept for Settings / callers that previously passed an interval; interval now comes from AppSettings.
