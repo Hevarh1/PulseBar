@@ -60,14 +60,25 @@ public enum MenuBarRenderer {
         return kinds
     }
 
-    public static func signature(kind: MenuBarMetricKind, snapshot: SystemSnapshot, settings: AppSettings) -> String {
-        "\(kind.rawValue)=\(displayValue(for: kind, snapshot: snapshot, settings: settings))"
+    /// The number behind the metrics that change all the time, in display units.
+    static func reading(for kind: MenuBarMetricKind, snapshot: SystemSnapshot, settings: AppSettings) -> Double? {
+        switch kind {
+        case .temperature:
+            return snapshot.thermal.temperatureCelsius.map {
+                settings.temperatureUnit == .fahrenheit ? $0 * 9 / 5 + 32 : $0
+            }
+        case .memory: return snapshot.memory.usedPercentage
+        case .cpu: return snapshot.cpu.totalPercentage
+        case .network, .battery, .uptime: return nil
+        }
     }
 
-    public static func signature(snapshot: SystemSnapshot, settings: AppSettings) -> String {
-        enabledKinds(settings: settings, snapshot: snapshot)
-            .map { signature(kind: $0, snapshot: snapshot, settings: settings) }
-            .joined(separator: "|")
+    /// Keeps the shown whole number until the reading clearly leaves it, so 61.5
+    /// doesn't flip between 61 and 62. macOS spends about 16 ms re-snapshotting a
+    /// menu bar item whenever its image changes, PulseBar's largest idle cost.
+    static func steadied(_ reading: Double, shown: Double?) -> Double {
+        if let shown, abs(reading - shown) < 0.8 { return shown }
+        return reading.rounded()
     }
 
     public static func displayValue(for kind: MenuBarMetricKind, snapshot: SystemSnapshot, settings: AppSettings) -> String {
@@ -89,10 +100,6 @@ public enum MenuBarRenderer {
         case .uptime:
             return formatUptime(snapshot.uptime.uptimeSeconds)
         }
-    }
-
-    public static func accessibilityDescription(kind: MenuBarMetricKind, snapshot: SystemSnapshot, settings: AppSettings) -> String {
-        "\(kind.shortLabel) \(displayValue(for: kind, snapshot: snapshot, settings: settings))"
     }
 
     /// Drops the minutes after a day, to fit the column.
