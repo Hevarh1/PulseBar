@@ -79,6 +79,19 @@ Settings can check GitHub Releases and install a new version for you. Before it 
 | **Eject Volumes** | Ejects all external drives, after asking first |
 | **Empty Trash** | Empties the Trash |
 
+### Light on your Mac
+
+A system monitor shouldn't be what slows your Mac down. This is what PulseBar itself uses:
+
+| | In the menu bar | Dashboard open |
+|---|---|---|
+| **CPU** (share of one core) | About 1–2% | About 1–2% |
+| **Memory** | About 20–45 MB | About 100 MB |
+
+It's a 2 MB download and takes up under 5 MB on disk. Monitoring pauses while your displays are asleep.
+
+<sub>Measured on an M4 MacBook Air with the default settings (readings update every second). One core is a tenth of that Mac's CPU, and Activity Monitor's % CPU column counts the same way. Your numbers will vary with your Mac and settings. A longer refresh interval in Settings lowers CPU use.</sub>
+
 ## Install
 
 1. Download **[PulseBar.app.zip](https://github.com/Hevarh1/PulseBar/releases/latest/download/PulseBar.app.zip)**.
