@@ -44,6 +44,9 @@ Temperature, memory and CPU by default. Network rate, battery level and uptime a
 **The dashboard**
 Live graphs for CPU (user and system), memory (with a one-click **Free** button), network and GPU, plus storage, fan speed and battery. MacBook Pros and other Macs with fans get a Fan tile showing each fan's RPM and how hard it's working; fanless Macs like the MacBook Air don't show it. On a MacBook, the Battery tile shows time left or time to full, how many watts the Mac is drawing, battery health, cycle count and battery temperature. Hover over it for full-charge capacity against design capacity. Every section can be shown or hidden.
 
+**What's using it**
+Click the CPU, Memory or Storage tile to see which apps use the most CPU, memory or disk. An app's helper processes are counted with it, so a browser is one row instead of thirty.
+
 **Honest numbers**
 Memory is counted the way Activity Monitor counts it. Battery health compares the battery's full charge with its design capacity and, like System Settings, never shows more than 100%. Temperature and fan speed come straight from the Mac's System Management Controller (AppleSMC), not a rough thermal state. GPU use comes from the GPU driver's own statistics.
 
@@ -88,7 +91,7 @@ A system monitor shouldn't be what slows your Mac down. This is what PulseBar it
 | **CPU** (share of one core) | About 1–2% | About 1–2% |
 | **Memory** | About 20–45 MB | About 100 MB |
 
-It's a 2 MB download and takes up under 5 MB on disk. Monitoring pauses while your displays are asleep.
+It's a 2 MB download and takes up under 5 MB on disk. Monitoring pauses while your displays are asleep. The list of apps uses more, about 4–6% of one core, but only while you have it open.
 
 <sub>Measured on an M4 MacBook Air with the default settings (readings update every second). One core is a tenth of that Mac's CPU, and Activity Monitor's % CPU column counts the same way. Your numbers will vary with your Mac and settings. A longer refresh interval in Settings lowers CPU use.</sub>
 

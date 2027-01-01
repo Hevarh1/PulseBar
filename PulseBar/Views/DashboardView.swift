@@ -12,7 +12,18 @@ public struct DashboardView: View {
         case cpu, memory, network, gpu, storage, fan, battery
     }
 
-    public init() {}
+    @State private var processSort: ProcessSort
+    @State private var isShowingProcesses: Bool
+    @State private var tilesHeight: CGFloat = 440
+
+    public init() {
+        self.init(showingProcesses: nil)
+    }
+
+    init(showingProcesses sort: ProcessSort?) {
+        _processSort = State(initialValue: sort ?? .cpu)
+        _isShowingProcesses = State(initialValue: sort != nil)
+    }
 
     public var body: some View {
         let snapshot = coordinator.currentSnapshot
@@ -24,7 +35,7 @@ public struct DashboardView: View {
                 header(snapshot: snapshot)
                     .revealOnOpen(order: 0)
 
-                tileGrid(snapshot)
+                tilesOrProcesses(snapshot)
                     .revealOnOpen(order: 1)
 
                 if settings.showUtilityGrid {
@@ -217,6 +228,23 @@ public struct DashboardView: View {
         }
     }
 
+    /// The list takes the tiles' place at the same height, so the panel keeps its size.
+    @ViewBuilder
+    private func tilesOrProcesses(_ snapshot: SystemSnapshot) -> some View {
+        if isShowingProcesses {
+            ProcessListView(sort: $processSort) { isShowingProcesses = false }
+                .frame(height: max(tilesHeight, 240))
+        } else {
+            tileGrid(snapshot)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { tilesHeight = $0 }
+        }
+    }
+
+    private func showProcesses(by sort: ProcessSort) {
+        processSort = sort
+        isShowingProcesses = true
+    }
+
     /// Two-column tile grid. An eager `Grid` (not `LazyVGrid`) gives the
     /// popover an exact fitted height and lets tiles in a row share one height.
     private func tileGrid(_ snapshot: SystemSnapshot) -> some View {
@@ -252,7 +280,7 @@ public struct DashboardView: View {
     }
 
     private func cpuTile(_ snapshot: SystemSnapshot) -> some View {
-        CompactMetricTile(title: "CPU", icon: "cpu", accent: DesignTokens.cpuUser) {
+        CompactMetricTile(title: "CPU", icon: "cpu", accent: DesignTokens.cpuUser, showProcesses: { showProcesses(by: .cpu) }) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     LiveMetricValue(Formatters.formatPercentage(snapshot.cpu.totalPercentage, precision: 0))
@@ -288,7 +316,7 @@ public struct DashboardView: View {
     }
 
     private func memoryTile(_ snapshot: SystemSnapshot) -> some View {
-        CompactMetricTile(title: "Memory", icon: "memorychip", accent: DesignTokens.memory) {
+        CompactMetricTile(title: "Memory", icon: "memorychip", accent: DesignTokens.memory, showProcesses: { showProcesses(by: .memory) }) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     LiveMetricValue(Formatters.formatPercentage(snapshot.memory.usedPercentage, precision: 0))
@@ -384,7 +412,7 @@ public struct DashboardView: View {
     }
 
     private func storageTile(_ snapshot: SystemSnapshot) -> some View {
-        CompactMetricTile(title: "Storage", icon: "internaldrive", accent: DesignTokens.storage) {
+        CompactMetricTile(title: "Storage", icon: "internaldrive", accent: DesignTokens.storage, showProcesses: { showProcesses(by: .disk) }) {
             VStack(alignment: .leading, spacing: 8) {
                 LiveMetricValue(Formatters.formatPercentage(snapshot.disk.usedPercentage, precision: 0))
 

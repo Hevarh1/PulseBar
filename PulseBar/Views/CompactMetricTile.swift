@@ -5,17 +5,21 @@ public struct CompactMetricTile<Content: View>: View {
     public let title: String
     public let icon: String
     public let accent: Color
+    /// Makes the tile clickable, to show which apps are behind its number.
+    private let showProcesses: (() -> Void)?
     @ViewBuilder public let content: () -> Content
 
     public init(
         title: String,
         icon: String,
         accent: Color = .accentColor,
+        showProcesses: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
         self.icon = icon
         self.accent = accent
+        self.showProcesses = showProcesses
         self.content = content
     }
 
@@ -27,12 +31,27 @@ public struct CompactMetricTile<Content: View>: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
+                if let showProcesses {
+                    Button(action: showProcesses) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(DesignTokens.secondaryText)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show which apps use the most")
+                    .accessibilityLabel("Show which apps use the most \(title)")
+                }
             }
 
             content()
         }
         .padding(DesignTokens.cardPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius, style: .continuous))
+        // Buttons inside the tile still get their own clicks.
+        .onTapGesture { showProcesses?() }
         .glassPlatter()
         // One VoiceOver group per tile, so columns aren't read interleaved.
         .accessibilityElement(children: .contain)
