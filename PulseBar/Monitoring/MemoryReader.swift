@@ -106,8 +106,8 @@ public final class MemoryReader: @unchecked Sendable {
         }
     }
 
-    /// Bytes the system could hand out right now without paging: free plus
-    /// speculative pages. `purge` moves inactive file cache into this pool, so
+    /// Bytes the system could hand out right now without paging. The kernel's
+    /// `free_count` already includes speculative pages. `purge` moves inactive file cache into this pool, so
     /// the before/after delta is what a purge actually reclaimed.
     public func immediatelyFreeBytes() -> UInt64 {
         var vmStats = vm_statistics64()
@@ -118,7 +118,7 @@ public final class MemoryReader: @unchecked Sendable {
             }
         }
         guard result == KERN_SUCCESS else { return 0 }
-        return UInt64(vmStats.free_count + vmStats.speculative_count) * pageSize
+        return UInt64(vmStats.free_count) * pageSize
     }
 
     /// Flushes reclaimable file cache with `/usr/sbin/purge`. purge needs root,

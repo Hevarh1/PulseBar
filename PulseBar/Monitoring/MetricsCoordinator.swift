@@ -57,21 +57,8 @@ public final class MetricsCoordinator: ObservableObject {
         guard isDashboardVisible != visible else { return }
         isDashboardVisible = visible
         // Keep graph histories across open/close so reopen feels continuous, not empty→jump.
+        // The new loop takes its first sample right away.
         restartSampling()
-        guard visible else { return }
-        Task {
-            await collectAndApplyFullSample(
-                cpuReader: cpuReader,
-                memoryReader: memoryReader,
-                diskReader: diskReader,
-                networkReader: networkReader,
-                batteryReader: batteryReader,
-                thermalReader: thermalReader,
-                sensorReader: sensorReader,
-                uptimeReader: uptimeReader,
-                gpuReader: gpuReader
-            )
-        }
     }
 
     /// Restart the sampling loop using saved settings and current dashboard visibility.
@@ -122,7 +109,7 @@ public final class MetricsCoordinator: ObservableObject {
                         uptimeReader: uptimeReader,
                         gpuReader: gpuReader
                     )
-                } else if menuBar.needsAnySample {
+                } else {
                     let previous: SystemSnapshot
                     if let coordinator = self {
                         previous = await MainActor.run { coordinator.currentSnapshot }
@@ -130,22 +117,19 @@ public final class MetricsCoordinator: ObservableObject {
                         break
                     }
 
-                    let cpu = menuBar.cpu ? cpuReader.sample() : previous.cpu
-                    let memory = menuBar.memory ? memoryReader.sample() : previous.memory
+                    // The dashboard graphs these three, so always sample them: reusing
+                    // the previous value would draw history that never happened.
+                    let cpu = cpuReader.sample()
+                    let memory = memoryReader.sample()
+                    let rates = networkReader.sample(includeIdentity: false)
+                    let network = NetworkSample(
+                        downloadBytesPerSec: rates.downloadBytesPerSec,
+                        uploadBytesPerSec: rates.uploadBytesPerSec,
+                        interfaceName: previous.network.interfaceName,
+                        localIPAddress: previous.network.localIPAddress,
+                        timestamp: rates.timestamp
+                    )
                     let thermal = menuBar.temperature ? thermalReader.sample() : previous.thermal
-                    let network: NetworkSample
-                    if menuBar.network {
-                        let rates = networkReader.sample(includeIdentity: false)
-                        network = NetworkSample(
-                            downloadBytesPerSec: rates.downloadBytesPerSec,
-                            uploadBytesPerSec: rates.uploadBytesPerSec,
-                            interfaceName: previous.network.interfaceName,
-                            localIPAddress: previous.network.localIPAddress,
-                            timestamp: rates.timestamp
-                        )
-                    } else {
-                        network = previous.network
-                    }
                     // Details cost a fraction of a millisecond and keep the tile's
                     // rows (and so the panel's size) right when it next opens.
                     let battery = menuBar.battery ? batteryReader.sample(includeDetails: true) : previous.battery
@@ -218,7 +202,7 @@ public final class MetricsCoordinator: ObservableObject {
         let uptime = uptimeReader.sample()
         let gpu = gpuReader.sample()
 
-        await applyFullSample(
+        applyFullSample(
             cpu: cpu,
             memory: memory,
             disk: disk,
@@ -382,25 +366,16 @@ public final class MetricsCoordinator: ObservableObject {
     }
 }
 
-/// Which cheap menu-bar readers to run while the popover is closed.
+/// Which optional readers to run while the dashboard is closed. CPU, memory and
+/// network always run, because the dashboard graphs their history.
 private struct MenuBarSamplingFlags: Sendable {
-    let cpu: Bool
-    let memory: Bool
     let temperature: Bool
-    let network: Bool
     let battery: Bool
     let uptime: Bool
 
-    var needsAnySample: Bool {
-        cpu || memory || temperature || network || battery || uptime
-    }
-
     @MainActor
     init(settings: AppSettings) {
-        cpu = settings.showMenuBarCPU
-        memory = settings.showMenuBarMemory
         temperature = settings.showMenuBarTemperature
-        network = settings.showMenuBarNetwork
         battery = settings.showMenuBarBattery
         uptime = settings.showMenuBarUptime
     }

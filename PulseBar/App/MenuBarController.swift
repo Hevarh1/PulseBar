@@ -4,7 +4,8 @@ import Combine
 
 @MainActor
 public final class MenuBarController: NSObject, NSPopoverDelegate {
-    /// One `NSStatusItem` per metric (temperature, memory, CPU, …).
+    /// Metric items from left to right; `statusItems` maps each metric to its item.
+    private var orderedItems: [NSStatusItem] = []
     private var statusItems: [MenuBarMetricKind: NSStatusItem] = [:]
     private var fallbackItem: NSStatusItem?
     /// macOS 26+: tiles float over the desktop in a transparent panel.
@@ -100,35 +101,33 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     private func rebuild(kinds: [MenuBarMetricKind], snapshot: SystemSnapshot, force: Bool) {
-        for kind in statusItems.keys where !kinds.contains(kind) {
-            if let item = statusItems.removeValue(forKey: kind) {
-                NSStatusBar.system.removeStatusItem(item)
-            }
-            lastSignatures.removeValue(forKey: kind)
-        }
-
         if !kinds.isEmpty, let fallback = fallbackItem {
             NSStatusBar.system.removeStatusItem(fallback)
             fallbackItem = nil
         }
 
-        // Create last→first so left-to-right order is TEM · MEM · CPU.
-        for kind in kinds.reversed() {
-            if statusItems[kind] == nil {
-                // Fixed width — prevents the bar from jiggling as digits change.
-                let item = NSStatusBar.system.statusItem(withLength: MenuBarRenderer.itemWidth)
-                if let button = item.button {
-                    button.target = self
-                    button.action = #selector(statusItemClicked(_:))
-                    button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-                    button.title = ""
-                    button.imagePosition = .imageOnly
-                    button.imageScaling = .scaleNone
-                    button.toolTip = "PulseBar — \(kind.shortLabel)"
-                    button.identifier = NSUserInterfaceItemIdentifier(kind.rawValue)
-                }
-                statusItems[kind] = item
+        // macOS always adds a new item on the left. So only the number of items
+        // changes here, and the metrics are then dealt out again left to right.
+        while orderedItems.count > kinds.count {
+            NSStatusBar.system.removeStatusItem(orderedItems.removeFirst())
+        }
+        while orderedItems.count < kinds.count {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            if let button = item.button {
+                button.target = self
+                button.action = #selector(statusItemClicked(_:))
+                button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+                button.title = ""
+                button.imagePosition = .imageOnly
+                button.imageScaling = .scaleNone
             }
+            orderedItems.insert(item, at: 0)
+        }
+        statusItems = Dictionary(uniqueKeysWithValues: zip(kinds, orderedItems))
+        for (kind, item) in statusItems {
+            let width = MenuBarRenderer.itemWidth(for: kind)
+            if item.length != width { item.length = width }
+            item.button?.identifier = NSUserInterfaceItemIdentifier(kind.rawValue)
         }
 
         lastKindOrder = kinds
@@ -164,7 +163,8 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
 
         item.button?.image = MetricStatusImage.make(
             value: MenuBarRenderer.displayValue(for: kind, snapshot: snapshot, settings: settings),
-            label: kind.shortLabel
+            label: kind.shortLabel,
+            width: MenuBarRenderer.itemWidth(for: kind)
         )
         item.button?.toolTip = MenuBarRenderer.accessibilityDescription(
             kind: kind,
@@ -259,13 +259,11 @@ public final class MenuBarController: NSObject, NSPopoverDelegate {
 /// kept the main thread ~40% busy even with the dashboard closed.
 @MainActor
 private enum MetricStatusImage {
-    /// Not the full 13pt `menuBarFont`: that is sized for one-line menu titles
-    /// and looks huge in a two-line 29pt column.
-    private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private static let valueFont = MenuBarRenderer.valueFont
     private static let labelFont = NSFont.systemFont(ofSize: 7.5, weight: .medium)
 
-    static func make(value: String, label: String) -> NSImage {
-        let size = NSSize(width: MenuBarRenderer.itemWidth, height: NSStatusBar.system.thickness)
+    static func make(value: String, label: String, width: CGFloat) -> NSImage {
+        let size = NSSize(width: width, height: NSStatusBar.system.thickness)
         let image = NSImage(size: size, flipped: false) { rect in
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center

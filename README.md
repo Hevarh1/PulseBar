@@ -87,7 +87,7 @@ Settings can check GitHub Releases and install a new version for you. Before it 
 
 Look for **TEM · MEM · CPU** in your menu bar.
 
-**Requirements:** macOS 14 (Sonoma) or later. The download is built for Apple Silicon. On an Intel Mac, build it from source (below).
+**Requirements:** macOS 14 (Sonoma) or later. The download is built for Apple Silicon. On an Intel Mac, build it from source (below), and rebuild it to update.
 
 ### Permissions
 
