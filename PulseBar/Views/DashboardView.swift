@@ -746,6 +746,7 @@ public struct DashboardView: View {
     private func batteryTimeText(_ details: BatteryDetails, state: BatterySample.ChargeState) -> (text: String, spoken: String) {
         switch state {
         case .charging:
+            if details.isFinishingCharge { return ("Finishing charge", "Finishing charge") }
             guard let minutes = details.minutesToFull else { return ("Calculating…", "Calculating time to full") }
             let duration = Formatters.formatDuration(minutes: minutes)
             return ("\(duration) to full", "\(duration) until full")
@@ -772,7 +773,7 @@ public struct DashboardView: View {
                 : "Battery supplying \(Formatters.formatWatts(watts))")
         }
         if let watts = details.systemWatts {
-            lines.append("Mac is using \(Formatters.formatWatts(watts))")
+            lines.append("Mac is using \(Formatters.formatWatts(watts)) (updated about once a minute)")
         }
         if let voltage = details.voltage {
             lines.append(String(format: "Battery at %.2f V", voltage))

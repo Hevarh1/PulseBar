@@ -44,6 +44,12 @@ public final class BatteryReader: @unchecked Sendable {
                     isPluggedIn: isPluggedIn,
                     adapterWatts: isPluggedIn ? Self.adapterWatts() : nil
                 )
+                switch MaximumCapacityReader.shared.current() {
+                case .percent(let percent): details?.healthPercent = percent
+                // Better no figure for a moment than one that then changes.
+                case .pending: details?.healthPercent = nil
+                case .unavailable: break
+                }
             }
 
             return BatterySample(
@@ -153,8 +159,9 @@ public final class BatteryReader: @unchecked Sendable {
         details.cycleCount = int("CycleCount").flatMap { $0 >= 0 ? $0 : nil }
         details.designCycleCount = int("DesignCycleCount9C").flatMap { $0 > 0 ? $0 : nil }
 
-        // Health uses the nominal full charge, not the raw temperature-dependent
-        // reading, and stops at 100% like System Settings' Maximum Capacity.
+        // An estimate, used when macOS doesn't report its Maximum Capacity (see
+        // `MaximumCapacityReader`): the nominal full charge, not the raw
+        // temperature-dependent reading, against the design capacity.
         let design = int("DesignCapacity").flatMap { $0 > 0 ? $0 : nil }
         let nominal = (int("NominalChargeCapacity") ?? int("AppleRawMaxCapacity")).flatMap { $0 > 0 ? $0 : nil }
         details.designCapacity = design
@@ -185,8 +192,11 @@ public final class BatteryReader: @unchecked Sendable {
         }
         details.adapterWatts = adapterWatts
 
-        details.minutesToEmpty = minutes(powerSource[kIOPSTimeToEmptyKey as String]) ?? minutes(raw("AvgTimeToEmpty"))
-        details.minutesToFull = minutes(powerSource[kIOPSTimeToFullChargeKey as String]) ?? minutes(raw("AvgTimeToFull"))
+        // When macOS has no estimate yet, neither do we: the battery chip's own
+        // guess would contradict the battery menu. It's only for a missing key.
+        details.minutesToEmpty = minutes(powerSource[kIOPSTimeToEmptyKey as String] ?? raw("AvgTimeToEmpty"))
+        details.minutesToFull = minutes(powerSource[kIOPSTimeToFullChargeKey as String] ?? raw("AvgTimeToFull"))
+        details.isFinishingCharge = powerSource[kIOPSIsFinishingChargeKey as String] as? Bool ?? false
 
         details.isFullyCharged = (powerSource[kIOPSIsChargedKey as String] as? Bool)
             ?? (raw("FullyCharged")?.boolValue ?? false)

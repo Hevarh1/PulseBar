@@ -269,8 +269,7 @@ public struct BatteryDetails: Sendable, Equatable {
     public var cycleCount: Int?
     /// Cycles the battery is rated for (1000 on recent MacBooks).
     public var designCycleCount: Int?
-    /// Full-charge capacity as a share of design capacity, capped at 100 the way
-    /// System Settings shows "Maximum Capacity".
+    /// "Maximum Capacity" from System Settings, or an estimate where macOS has none.
     public var healthPercent: Int?
     /// What a full charge holds today, in mAh.
     public var fullChargeCapacity: Int?
@@ -280,13 +279,15 @@ public struct BatteryDetails: Sendable, Equatable {
     /// Power flowing into the battery, in watts: positive while charging,
     /// negative while it runs the Mac.
     public var batteryWatts: Double?
-    /// What the whole Mac is drawing right now, in watts.
+    /// What the whole Mac draws, in watts. The battery chip updates it about once a minute.
     public var systemWatts: Double?
     /// Rated power of the connected adapter.
     public var adapterWatts: Int?
     public var minutesToEmpty: Int?
     public var minutesToFull: Int?
     public var isFullyCharged: Bool
+    /// Topping up the last bit, when macOS gives no time estimate.
+    public var isFinishingCharge = false
     /// macOS's own advice when the battery needs attention, such as "Service Recommended".
     public var serviceAdvice: String?
 

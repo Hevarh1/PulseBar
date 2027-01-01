@@ -103,6 +103,34 @@ final class BatteryTests: XCTestCase {
         XCTAssertNil(details.systemWatts)
     }
 
+    func testReadsMaximumCapacityFromPowerReport() {
+        let report = """
+        {"SPPowerDataType": [{"_name": "spbattery_information", "sppower_battery_health_info": {
+          "sppower_battery_cycle_count": 146, "sppower_battery_health_maximum_capacity": "97%"}}]}
+        """
+        XCTAssertEqual(MaximumCapacityReader.parse(Data(report.utf8)), 97)
+        XCTAssertNil(MaximumCapacityReader.parse(Data(#"{"SPPowerDataType": [{"_name": "x"}]}"#.utf8)))
+        XCTAssertNil(MaximumCapacityReader.parse(Data()))
+    }
+
+    func testFollowsMacOSWhenItHasNoTimeEstimate() {
+        // Captured at 100% while topping up: the chip guesses, macOS doesn't.
+        let details = BatteryReader.makeDetails(
+            registry: ["AvgTimeToFull": 25, "AvgTimeToEmpty": 300],
+            packData: nil,
+            powerSource: [
+                kIOPSTimeToFullChargeKey as String: -1,
+                kIOPSTimeToEmptyKey as String: 0,
+                kIOPSIsFinishingChargeKey as String: true
+            ],
+            isPluggedIn: true,
+            adapterWatts: nil
+        )
+        XCTAssertNil(details.minutesToFull)
+        XCTAssertNil(details.minutesToEmpty)
+        XCTAssertTrue(details.isFinishingCharge)
+    }
+
     func testServiceAdvice() {
         let checkBattery = BatteryReader.makeDetails(
             registry: [:], packData: nil,

@@ -48,7 +48,7 @@ Live graphs for CPU (user and system), memory (with a one-click **Free** button)
 Click the CPU, Memory or Storage tile to see which apps use the most CPU, memory or disk. An app's helper processes are counted with it, so a browser is one row instead of thirty. Click the row to see each of them.
 
 **Honest numbers**
-Memory is counted the way Activity Monitor counts it. Battery health compares the battery's full charge with its design capacity and, like System Settings, never shows more than 100%. Temperature and fan speed come straight from the Mac's System Management Controller (AppleSMC), not a rough thermal state. GPU use comes from the GPU driver's own statistics.
+Memory is counted the way Activity Monitor counts it. Battery health is the same Maximum Capacity that System Settings shows, and the time left is macOS's own estimate. Temperature and fan speed come straight from the Mac's System Management Controller (AppleSMC), not a rough thermal state. GPU use comes from the GPU driver's own statistics.
 
 **Native design**
 On macOS 26 the dashboard's Liquid Glass tiles float over the desktop like Control Center. macOS 14 and 15 get a frosted panel.
