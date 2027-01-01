@@ -41,7 +41,8 @@ public struct DashboardView: View {
         .frame(width: DesignTokens.popoverWidth)
         // No per-sample SwiftUI animations here: SwiftUI re-rasterizes the
         // dashboard on the CPU every frame of any animation, so pulses, rolling
-        // digits or tick transitions kept the main thread 25-80% busy.
+        // digits or tick transitions kept the main thread 25-80% busy. PulseDot
+        // and RollingNumber animate with Core Animation instead.
     }
 
     // MARK: - Header
